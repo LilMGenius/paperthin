@@ -17,7 +17,9 @@ const readme = (switcher, up, model, user, what) => [
 const BASE = {
   '.gitignore': '*.local*\n',
   'package.json': JSON.stringify({ version: '0.1.0', description: 'One line.' }),
-  '.claude-plugin/plugin.json': JSON.stringify({ name: 'paperthin', version: '0.1.0', description: 'One line.', skills: ['./skills/depth/foo', './skills/breadth/re0-upgrade'] }),
+  '.claude-plugin/plugin.json': JSON.stringify({ name: 'paperthin', version: '0.1.0', description: 'One line.', icon: './assets/icon.png', skills: ['./skills/depth/foo', './skills/breadth/re0-upgrade'] }),
+  '.cursor-plugin/plugin.json': JSON.stringify({ name: 'paperthin', version: '0.1.0', description: 'One line.', logo: 'assets/icon.png', skills: ['./skills/depth/foo', './skills/breadth/re0-upgrade'] }),
+  'assets/icon.png': '',
   '.claude-plugin/marketplace.json': JSON.stringify({ name: 'paperthin', owner: { name: 'x' }, plugins: [{ name: 'paperthin', source: './', description: 'One line.' }] }),
   'skills/depth/foo/SKILL.md': skill('foo', 'Do foo. Use when foo is due.'),
   'skills/depth/foo/agents/openai.yaml': 'interface:\n  display_name: "foo"\n  short_description: "Do foo whenever foo is due"\n  default_prompt: "Use $foo on this."\n',

@@ -1,5 +1,5 @@
 'use strict';
-// The roster has no build step to generate it, so it is hand-written onto surfaces that cannot reference each other: the skill folders, plugin.json, re0-upgrade's Current catalog and every README Index. re0-upgrade's Current catalog is the reference list, since the installed skill reads it at runtime; every other surface must hold its set in its order.
+// The roster is hand-written onto surfaces that cannot reference each other. The installed re0-upgrade skill reads its Current catalog at runtime, so that list supplies the set and order for the manifests and README indexes.
 const path = require('node:path');
 const { listFiles, isFile, read, problem } = require('./repo.cjs');
 const { frontmatter } = require('./skills.cjs');
@@ -55,6 +55,20 @@ function check(root) {
   }
   for (const [surface, list] of Object.entries(surfaces)) {
     if (roster && list.join(' ') !== CATALOG.join(' ')) problems.push(problem(surface, 0, 'lists the roster as [' + list.join(', ') + "], which is not the set and order of re0-upgrade's Current catalog"));
+  }
+
+  const cursorPath = '.cursor-plugin/plugin.json';
+  if (!isFile(root, cursorPath)) problems.push(problem(cursorPath, 0, 'missing; Cursor needs explicit paths for nested skills'));
+  else {
+    const cursor = json(cursorPath);
+    if (cursor.name !== plugin.name) problems.push(problem(cursorPath, 0, 'name differs from the Claude plugin name'));
+    if (cursor.version !== plugin.version) problems.push(problem(cursorPath, 0, 'version differs from the Claude plugin version'));
+    if (!Array.isArray(cursor.skills) || cursor.skills.length !== plugin.skills.length || plugin.skills.some((dir, i) => dir !== cursor.skills[i])) {
+      problems.push(problem(cursorPath, 0, 'skill paths differ from the Claude plugin roster'));
+    }
+    if (cursor.logo !== plugin.icon?.replace(/^\.\//, '') || typeof cursor.logo !== 'string' || !isFile(root, cursor.logo)) {
+      problems.push(problem(cursorPath, 0, 'logo must name the same bundled file as the Claude plugin icon'));
+    }
   }
 
   const descriptions = [json('package.json').description, plugin.description];
