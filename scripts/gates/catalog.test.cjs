@@ -54,6 +54,16 @@ test('a marketplace whose name or catalog description drifts from plugin.json fa
   assert.match(run(t, market({ name: 'paperthin-dev' })).join(), /marketplace\.json: name paperthin-dev differs from the plugin name paperthin/);
 });
 
+test('the Cursor manifest follows the release version, explicit roster paths, and logo', (t) => {
+  const file = '.cursor-plugin/plugin.json';
+  const cursor = JSON.parse(BASE[file]);
+  const problems = run(t, { [file]: JSON.stringify({ ...cursor, version: '0.0.9', skills: ['./skills'], logo: 'missing.png' }) }).join();
+  assert.match(problems, /version differs from the Claude plugin version/);
+  assert.match(problems, /skill paths differ from the Claude plugin roster/);
+  assert.match(problems, /logo must name the same bundled file/);
+  assert.match(run(t, { [file]: null }).join(), /missing; Cursor needs explicit paths/);
+});
+
 test('plugin.json that is not JSON fails with a problem, not a crash', (t) => {
   assert.match(run(t, { '.claude-plugin/plugin.json': BASE['.claude-plugin/plugin.json'] + ',' }).join(), /plugin\.json: is not valid JSON/);
 });
