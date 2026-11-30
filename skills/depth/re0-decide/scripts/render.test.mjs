@@ -6,6 +6,7 @@ import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
+import { crc32, deflateSync } from 'node:zlib';
 
 const skill = dirname(dirname(fileURLToPath(import.meta.url)));
 const temps = [];
@@ -319,8 +320,27 @@ test('invalid JSON, a missing file, no path to place the surface and bad usage a
   assert.equal(cli(noPath, 'decisions.json', '--out', join(noPath, 'x', 'o.html')).status, 0);
 });
 
-// A 1x1 transparent PNG, the smallest real image a test can embed.
-const PNG = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNkYAAAAAYAAjCB0C8AAAAASUVORK5CYII=', 'base64');
+// Build a transparent pixel from PNG chunks so the fixture's contents are readable.
+function pngChunk(type, data = Buffer.alloc(0)) {
+  const chunk = Buffer.alloc(data.length + 12);
+  chunk.writeUInt32BE(data.length);
+  chunk.write(type, 4, 'ascii');
+  data.copy(chunk, 8);
+  chunk.writeUInt32BE(crc32(chunk.subarray(4, -4)), chunk.length - 4);
+  return chunk;
+}
+
+const pngHeader = Buffer.alloc(13);
+pngHeader.writeUInt32BE(1, 0); // width
+pngHeader.writeUInt32BE(1, 4); // height
+pngHeader[8] = 8; // bits per channel
+pngHeader[9] = 6; // RGBA
+const PNG = Buffer.concat([
+  Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]),
+  pngChunk('IHDR', pngHeader),
+  pngChunk('IDAT', deflateSync(Buffer.alloc(5))), // no filter, then transparent RGBA
+  pngChunk('IEND'),
+]);
 
 test('an option naming an image shows it in its card, embedded so the page stays one file', () => {
   const doc = base([fork('Pick the photo', { options: [{ label: 'stage', image: 'img/stage.png', detail: 'both on stage', consequence: 'hero image' }, 'none'] }), ...many()]);
