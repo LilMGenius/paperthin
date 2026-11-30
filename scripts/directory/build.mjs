@@ -1,14 +1,11 @@
 #!/usr/bin/env node
-// Builds the ZIP the OpenAI plugin directory takes (developers.openai.com/plugins/deploy/submission) from one git ref. It
-// needs every skill as an immediate child of skills/, a .codex-plugin/plugin.json with an interface block, and no
-// lifecycle hooks (plugins/deploy/submission-errors: skill_manifest_nested, plugin_skills_path_unsupported), while this
-// repository nests skills as skills/<area>/<skill>. Any skill change needs a new ZIP, so it is rebuilt every release, and
-// one ref always gives the same bytes. Anthropic's directory needs no build: it tracks main, whose Validate passes once
-// llms-full.txt is gone (paperthin 1.0.1).
+// Build a directory ZIP from one git ref. OpenAI and Gemini CLI both load immediate children of skills/, so the ZIP
+// flattens the repository's skills/<area>/<skill> layout and writes the selected host's manifest at its expected path.
+// Anthropic's directory follows the repository and does not use a ZIP.
 //
-// Run at release, after the tag is pushed: node scripts/directory/build.mjs --ref vX.Y.Z
-// --out-dir <dir> places the ZIP (default .re0/release/directory).
-// Identity fields come from .claude-plugin/plugin.json; only the OpenAI listing fields below are written here.
+// OpenAI (default): node scripts/directory/build.mjs --ref vX.Y.Z
+// Gemini CLI release asset: node scripts/directory/build.mjs --format gemini --ref vX.Y.Z
+// --out-dir <dir> places the ZIP (default .re0/release/directory). Identity comes from the ref's Claude manifest.
 import { execFileSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import { mkdirSync, writeFileSync, realpathSync } from "node:fs";
@@ -32,29 +29,49 @@ export function reader(repo, ref) {
 
 const skillDirs = (manifest) => manifest.skills.map((dir) => dir.replace(/^\.\//, ""));
 
-// The ZIP's files: every skill flattened to skills/<name>/, its tests dropped, and a generated .codex-plugin manifest.
-export function openaiFiles(src) {
-  const { manifest, blob, list } = src;
-  const problems = [];
+function skillFiles({ manifest, blob, list }) {
   const files = new Map();
+  const problems = [];
+  const names = new Set();
   for (const dir of skillDirs(manifest)) {
     const name = dir.split("/").pop();
-    const listed = list(dir + "/");
-    for (const p of listed) if (!TEST_FILE.test(p)) files.set("skills/" + name + p.slice(dir.length), blob(p));
-    const fm = /^---\r?\n([\s\S]*?)\r?\n---/.exec(blob(dir + "/SKILL.md").toString());
+    if (names.has(name)) {
+      problems.push(name + ": two skill folders flatten to the same path");
+      continue;
+    }
+    names.add(name);
+    for (const p of list(dir + "/")) if (!TEST_FILE.test(p)) files.set("skills/" + name + p.slice(dir.length), blob(p));
+    const fm = /^---\r?\n([\s\S]*?)\r?\n---/.exec(files.get("skills/" + name + "/SKILL.md")?.toString() ?? "");
     const front = fm ? YAML.parse(fm[1]) : {};
-    if (front.name !== name) problems.push(name + ": front matter name " + front.name + " differs from its folder");
-    if (!front.description || front.description.length > 1024) problems.push(name + ": description missing or over 1024 characters");
+    if (front?.name !== name) problems.push(name + ": front matter name " + front?.name + " differs from its folder");
+    if (typeof front?.description !== "string" || !front.description || front.description.length > 1024) problems.push(name + ": description missing or over 1024 characters");
+  }
+  for (const p of ["LICENSE", "NOTICE"]) files.set(p, blob(p));
+  if (list("PRIVACY.md").includes("PRIVACY.md")) files.set("PRIVACY.md", blob("PRIVACY.md"));
+  return { files, problems };
+}
+
+export function geminiFiles(src) {
+  const { files, problems } = skillFiles(src);
+  const { name, version, description } = src.manifest;
+  files.set("gemini-extension.json", Buffer.from(JSON.stringify({ name, version, description }, null, 2) + "\n"));
+  return { files, problems };
+}
+
+export function openaiFiles(src) {
+  const { manifest, blob } = src;
+  const { files, problems } = skillFiles(src);
+  for (const dir of skillDirs(manifest)) {
+    const name = dir.split("/").pop();
     if ((manifest.name + ":" + name).length > 64) problems.push(name + ": plugin:skill identity over 64 characters");
-    if (listed.includes(dir + "/agents/openai.yaml")) {
-      const y = YAML.parse(blob(dir + "/agents/openai.yaml").toString());
+    const metadata = files.get("skills/" + name + "/agents/openai.yaml");
+    if (metadata) {
+      const y = YAML.parse(metadata.toString());
       if (!y?.interface?.display_name || !y?.interface?.short_description) problems.push(name + ": openai.yaml interface needs display_name and short_description");
       for (const k of Object.keys(y?.policy ?? {})) if (!["products", "allow_implicit_invocation"].includes(k)) problems.push(name + ": openai.yaml policy key " + k);
     }
   }
-  for (const p of ["README.md", "LICENSE", "NOTICE", manifest.icon.replace(/^\.\//, "")]) files.set(p, blob(p));
-  const hasPrivacy = list("PRIVACY.md").includes("PRIVACY.md");
-  if (hasPrivacy) files.set("PRIVACY.md", blob("PRIVACY.md"));
+  for (const p of ["README.md", manifest.icon.replace(/^\.\//, "")]) files.set(p, blob(p));
   const prompt = (skill) => YAML.parse(blob(skillDirs(manifest).find((s) => s.endsWith("/" + skill)) + "/agents/openai.yaml").toString()).interface.default_prompt;
   const codex = {
     name: manifest.name,
@@ -69,7 +86,7 @@ export function openaiFiles(src) {
     interface: {
       displayName: "Paperthin",
       shortDescription: "Agentic design patterns",
-      longDescription: manifest.description + "\n\n" + manifest.skills.length + " small skills that clean, check, plan and loop agent work: rewrite a drifted artifact into a clean v0, question requirements before effort goes in, cold-read output from a fresh context, fact-check claims, consolidate scattered facts into one source, and run build, QA and lessons cycles. Type /paperthin, then your goal, and it picks and runs the skills for it. Skills only: no MCP server, no hooks, no telemetry." + (hasPrivacy
+      longDescription: manifest.description + "\n\n" + manifest.skills.length + " small skills that clean, check, plan and loop agent work: rewrite a drifted artifact into a clean v0, question requirements before effort goes in, cold-read output from a fresh context, fact-check claims, consolidate scattered facts into one source, and run build, QA and lessons cycles. Type /paperthin, then your goal, and it picks and runs the skills for it. Skills only: no MCP server, no hooks, no telemetry." + (files.has("PRIVACY.md")
         ? " Some skills make GitHub requests when you use them. See the bundled privacy policy for details."
         : " Three skills ship scripts that read GitHub when run: release checks, an optional update job, and a repository audit through your own gh login."),
       developerName: manifest.author.name,
@@ -128,10 +145,15 @@ export function zip(files) {
 
 function main(argv) {
   const opt = (n, d) => (argv.includes(n) ? argv[argv.indexOf(n) + 1] : d);
+  const format = opt("--format", "openai");
+  if (format !== "openai" && format !== "gemini") {
+    console.error("--format must be openai or gemini");
+    process.exit(2);
+  }
   const repo = opt("--repo", process.cwd());
   const ref = opt("--ref", "HEAD");
   const src = reader(repo, ref);
-  const { files, problems } = openaiFiles(src);
+  const { files, problems } = (format === "gemini" ? geminiFiles : openaiFiles)(src);
   if (problems.length) {
     console.error(problems.join("\n"));
     process.exit(1);
@@ -139,7 +161,7 @@ function main(argv) {
   const outDir = opt("--out-dir", path.join(repo, ".re0/release/directory"));
   mkdirSync(outDir, { recursive: true });
   const bytes = zip(files);
-  const out = path.join(outDir, src.manifest.name + "-" + src.manifest.version + "-openai.zip");
+  const out = path.join(outDir, src.manifest.name + "-" + src.manifest.version + "-" + format + ".zip");
   writeFileSync(out, bytes);
   console.log(JSON.stringify({ ref, source: src.commit, out, files: files.size, bytes: bytes.length, sha256: createHash("sha256").update(bytes).digest("hex") }));
 }
