@@ -53,6 +53,8 @@ export function openaiFiles(src) {
     }
   }
   for (const p of ["README.md", "LICENSE", "NOTICE", manifest.icon.replace(/^\.\//, "")]) files.set(p, blob(p));
+  const hasPrivacy = list("PRIVACY.md").includes("PRIVACY.md");
+  if (hasPrivacy) files.set("PRIVACY.md", blob("PRIVACY.md"));
   const prompt = (skill) => YAML.parse(blob(skillDirs(manifest).find((s) => s.endsWith("/" + skill)) + "/agents/openai.yaml").toString()).interface.default_prompt;
   const codex = {
     name: manifest.name,
@@ -67,7 +69,9 @@ export function openaiFiles(src) {
     interface: {
       displayName: "Paperthin",
       shortDescription: "Agentic design patterns",
-      longDescription: manifest.description + "\n\n" + manifest.skills.length + " small skills that clean, check, plan and loop agent work: rewrite a drifted artifact into a clean v0, question requirements before effort goes in, cold-read output from a fresh context, fact-check claims, consolidate scattered facts into one source, and run build, QA and lessons cycles. Type /paperthin, then your goal, and it picks and runs the skills for it. Skills only: no MCP server, no hooks, no telemetry. Three skills ship scripts that read GitHub when run: release checks, an optional update job, and a repository audit through your own gh login.",
+      longDescription: manifest.description + "\n\n" + manifest.skills.length + " small skills that clean, check, plan and loop agent work: rewrite a drifted artifact into a clean v0, question requirements before effort goes in, cold-read output from a fresh context, fact-check claims, consolidate scattered facts into one source, and run build, QA and lessons cycles. Type /paperthin, then your goal, and it picks and runs the skills for it. Skills only: no MCP server, no hooks, no telemetry." + (hasPrivacy
+        ? " Some skills make GitHub requests when you use them. See the bundled privacy policy for details."
+        : " Three skills ship scripts that read GitHub when run: release checks, an optional update job, and a repository audit through your own gh login."),
       developerName: manifest.author.name,
       category: "Developer Tools",
       capabilities: ["Interactive", "Write"],
