@@ -238,6 +238,11 @@ const LOCAL_FILE = '\\.local\\.(md|json|txt|log|sqlite)\\b|\\*\\.local\\*';
 const CHECK_WORDS = /^(\$\s*)?(pnpm|npm|yarn|bun|corepack|npx|cargo|make|go|python3?|uv)\s+(run\s+|-r\s+)?(check|lint|test|typecheck|verify|sweep|walk|gate|audit)/i;
 const README_SEV = { app: 'fail', cli: 'note', library: 'note', skills: 'note' };
 const AGENTS_SEV = { app: 'fail', cli: 'fail', library: 'fail', skills: 'fail' };
+// A host loads the agent guide whole every session, up to a cap: one stops adding instruction files once their combined
+// size reaches 32 KiB by default, so nested guides along the path share that room, and another's docs target under 200
+// lines per file because longer ones reduce adherence. Both counts are the repository's own share, never the whole load.
+const GUIDE_BYTES = 32768;
+const GUIDE_LINES = 200;
 
 // Severity per kind: "fail" exits 1, "note" is reported, "off" is not checked. --strict raises note to fail.
 export function buildRules(localDirs) {
@@ -260,6 +265,8 @@ export function buildRules(localDirs) {
     rule('A2', 'AGENTS.md', 'a badge', /img\.shields\.io|\[!\[/i, AGENTS_SEV),
     rule('A3', 'AGENTS.md', 'a pitch sentence', /\b(imagine|your team will|the best way to|world[- ]class|blazing(ly)? fast|delightful|effortless(ly)?|seamless(ly)?)\b/i, AGENTS_SEV),
     rule('A4', 'AGENTS.md', 'an instruction phrased for a player or end user', /^(press|tap|drag|walk|click)\s+(the\s+)?[A-Z][^\x60{}<>]{0,50}$/im, AGENTS_SEV),
+    rule('A5', 'AGENTS.md', 'larger than the ' + GUIDE_BYTES + ' bytes a host loads, so the rest is never read', null, AGENTS_SEV),
+    rule('A6', 'AGENTS.md', 'longer than ' + GUIDE_LINES + ' lines, where adherence drops', null, { app: 'warn', cli: 'warn', library: 'warn', skills: 'warn' }),
   ];
 }
 
@@ -293,8 +300,23 @@ export function parse(text) {
 function scan(root, file, kind, rules) {
   const path = join(root, file);
   if (!existsSync(path)) return { file, missing: true, hits: [] };
-  const { lines, fences } = parse(readFileSync(path, 'utf8'));
+  const bytes = readFileSync(path);
+  const text = bytes.toString('utf8');
+  const { lines, fences } = parse(text);
   const hits = [];
+  if (file === 'AGENTS.md') {
+    const add = (id, line, detail) => {
+      const rule = rules.find((r) => r.id === id);
+      if (rule.sev[kind] !== 'off') hits.push({ line, id, sev: rule.sev[kind], why: rule.why, text: detail });
+    };
+    if (bytes.length > GUIDE_BYTES) {
+      // The first byte cut is on the line numbered one more than the newlines before it, whatever the line endings.
+      const line = bytes.subarray(0, GUIDE_BYTES).filter((byte) => byte === 0x0a).length + 1;
+      add('A5', line, bytes.length + ' bytes, ' + (bytes.length - GUIDE_BYTES) + ' past; a host stops reading at ' + JSON.stringify(lines[line - 1].raw.trim().slice(0, 80)));
+    }
+    const count = lines.length - (text.endsWith('\n') ? 1 : 0);
+    if (count > GUIDE_LINES) add('A6', GUIDE_LINES + 1, count + ' lines');
+  }
   const live = rules.filter((r) => r.file === file && r.re && r.sev[kind] !== 'off');
   for (const line of lines) {
     if (!line.raw.trim()) continue;
