@@ -319,6 +319,11 @@ test('usage: a file path, extra arguments or invalid JSON exits 2, and - reads s
   assert.equal(spawnSync(process.execPath, [script, '-'], { input: JSON.stringify(valid()), encoding: 'utf8' }).status, 0);
 });
 
+test('usage: a plan piped with a leading byte-order mark is checked as the same plan', () => {
+  assert.equal(cli('\uFEFF' + JSON.stringify(valid())).status, 0);
+  assert.equal(spawnSync(process.execPath, [script, '-'], { input: '\uFEFF', encoding: 'utf8' }).status, 2);
+});
+
 test('usage: an empty pipe or a terminal on stdin exits 2 at once instead of waiting', async () => {
   const empty = spawnSync(process.execPath, [script, '-'], { input: '', encoding: 'utf8', timeout: 10000 });
   assert.equal(empty.status, 2);

@@ -349,9 +349,10 @@ export function checkReport(plan) {
   return problems;
 }
 
+// A shell that pipes text as UTF-8 may lead it with a byte-order mark, which JSON.parse rejects; the plan is the text after it.
 export function parse(raw) {
   try {
-    return JSON.parse(raw);
+    return JSON.parse(raw.replace(/^\uFEFF/, ''));
   } catch (error) {
     throw new InputError('stdin is not valid JSON: ' + error.message);
   }
