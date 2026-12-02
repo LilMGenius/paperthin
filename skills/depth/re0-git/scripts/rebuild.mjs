@@ -1,12 +1,14 @@
 #!/usr/bin/env node
-// Rebuild a linear commit range without moving a ref: rewrite messages, or place a late commit at the time its work was
-// done, keeping every other commit's own diff, author, committer and both raw dates. git does the work (commit-tree builds
-// each commit, merge-tree --write-tree replays a diff onto a new parent, %G? reads a signature); this file orders the calls
-// and checks each result. The caller moves the branch afterwards, once verify passes.
+// Rebuild a linear commit range without moving a ref: rewrite messages, place a late commit at the time its work was
+// done, drop a commit, or fold fixups into the commit they fix, keeping every other commit's own diff, author, committer
+// and both raw dates. git does the work (commit-tree builds each commit, merge-tree --write-tree replays a diff onto a
+// new parent, %G? reads a signature); this file orders the calls and checks each result. The caller moves the branch
+// afterwards, once verify passes.
 // Usage: node rebuild.mjs messages --repo <path> --base <commit> --messages <dir>
 //        node rebuild.mjs place --repo <path> --base <commit> --late <commit> --date "<unix-seconds> <+zone>"
 //        node rebuild.mjs drop --repo <path> --base <commit> --drop <sha>...
-//        node rebuild.mjs verify --repo <path> --old <tip> --new <tip> [--placed <new-sha>...] [--dropped <old-sha>...]
+//        node rebuild.mjs fold --repo <path> --base <commit> --into <sha> --fold <sha>... [--messages <dir>]
+//        node rebuild.mjs verify --repo <path> --old <tip> --new <tip> [--placed <new-sha>...] [--dropped <old-sha>...] [--folded <old-sha>...]
 // Exit codes: 0 done or passed; 1 failed (a git call, a conflict, or a named verify failure); 2 usage or refused input.
 import { execFileSync } from 'node:child_process';
 import { existsSync, readdirSync, readFileSync, realpathSync, statSync } from 'node:fs';
@@ -14,7 +16,7 @@ import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { parseArgs } from 'node:util';
 
-const USAGE = 'usage: node rebuild.mjs messages --repo <path> --base <commit> --messages <dir>\n       node rebuild.mjs place --repo <path> --base <commit> --late <commit> --date "<unix-seconds> <+zone>"\n       node rebuild.mjs drop --repo <path> --base <commit> --drop <sha>...\n       node rebuild.mjs verify --repo <path> --old <tip> --new <tip> [--placed <new-sha>...] [--dropped <old-sha>...]';
+const USAGE = 'usage: node rebuild.mjs messages --repo <path> --base <commit> --messages <dir>\n       node rebuild.mjs place --repo <path> --base <commit> --late <commit> --date "<unix-seconds> <+zone>"\n       node rebuild.mjs drop --repo <path> --base <commit> --drop <sha>...\n       node rebuild.mjs fold --repo <path> --base <commit> --into <sha> --fold <sha>... [--messages <dir>]\n       node rebuild.mjs verify --repo <path> --old <tip> --new <tip> [--placed <new-sha>...] [--dropped <old-sha>...] [--folded <old-sha>...]';
 
 export class Refusal extends Error {}
 export class Failure extends Error {}
@@ -87,8 +89,9 @@ export function linearRange(git, base) {
 
 // Rebuild the plan oldest first on top of base. A commit whose parent and message are unchanged keeps its id, and with it
 // any signature its committer made. Any other is re-made with commit-tree under its own six fields; when its parent's
-// tree moved, merge-tree replays its own diff onto the new parent. -S goes only on commits the repository user committed,
-// and only when user.signingkey is set; every other commit gets --no-gpg-sign so commit.gpgsign cannot sign it as ours.
+// tree moved, merge-tree replays its own diff onto the new parent, then the diff of each commit folded into it. -S goes
+// only on commits the repository user committed, and only when user.signingkey is set; every other commit gets
+// --no-gpg-sign so commit.gpgsign cannot sign it as ours.
 function rebuild(git, base, plan) {
   const user = config(git, 'user.email');
   const key = config(git, 'user.signingkey');
@@ -97,26 +100,27 @@ function rebuild(git, base, plan) {
     if (!trees.has(sha)) trees.set(sha, git(['rev-parse', sha + '^{tree}']));
     return trees.get(sha);
   };
+  const replay = (commit, onto, at) => {
+    try {
+      return git(['merge-tree', '--write-tree', '--merge-base=' + commit.parents[0], onto, commit.sha]).split('\n')[0];
+    } catch (error) {
+      if (error instanceof CommandError) throw new Failure('replaying ' + commit.sha + ' ' + at + ' conflicts, so its diff does not apply at that point');
+      throw error;
+    }
+  };
   let parent = base;
   let ours = 0;
   let unsigned = 0;
   const map = {};
-  for (const { commit, message = commit.message, dates } of plan) {
+  for (const { commit, message = commit.message, dates, folds = [] } of plan) {
     const oldParent = commit.parents[0];
-    if (oldParent === parent && message === commit.message && !dates) {
+    if (oldParent === parent && message === commit.message && !dates && !folds.length) {
       map[commit.sha] = commit.sha;
       parent = commit.sha;
       continue;
     }
-    let tree = commit.tree;
-    if (treeOf(oldParent) !== treeOf(parent)) {
-      try {
-        tree = git(['merge-tree', '--write-tree', '--merge-base=' + oldParent, parent, commit.sha]).split('\n')[0];
-      } catch (error) {
-        if (error instanceof CommandError) throw new Failure('replaying ' + commit.sha + ' onto ' + parent + ' conflicts, so its diff does not apply at that point');
-        throw error;
-      }
-    }
+    let tree = treeOf(oldParent) === treeOf(parent) ? commit.tree : replay(commit, parent, 'onto ' + parent);
+    for (const fold of folds) tree = replay(fold, tree, 'into ' + commit.sha);
     const fields = dates ? { ...commit, ad: dates, cd: dates } : commit;
     const env = Object.fromEntries(FIELDS.map((field) => [ENV[field], field.endsWith('d') ? '@' + fields[field] : fields[field]]));
     const mine = Boolean(user) && fields.ce === user;
@@ -130,17 +134,20 @@ function rebuild(git, base, plan) {
   return { map, tip: parent, signing: !ours ? 'not needed' : unsigned ? 'unavailable: user.signingkey is unset, so ' + unsigned + ' commit(s) you committed were left unsigned' : 'signed' };
 }
 
-export function messages(git, { base, messages: dir }) {
+// The new message of each commit a <dir>/<full-sha>.txt file names; a file naming any other commit is refused.
+function readMessages(dir, kept, base) {
+  if (!dir) return {};
   if (!existsSync(dir) || !statSync(dir).isDirectory()) throw new Refusal('--messages ' + dir + ' is not a directory');
+  const names = readdirSync(dir).filter((name) => /^[0-9a-f]{40,64}\.txt$/.test(name));
+  const stray = names.filter((name) => !kept.has(name.slice(0, -4)));
+  if (stray.length) throw new Refusal('message files name commits outside ' + base + '..HEAD or leaving it: ' + stray.join(', '));
+  return Object.fromEntries(names.map((name) => [name.slice(0, -4), readFileSync(join(dir, name), 'utf8')]));
+}
+
+export function messages(git, { base, messages: dir }) {
   const range = linearRange(git, base);
-  const shas = new Set(range.commits.map((commit) => commit.sha));
-  const stray = readdirSync(dir).filter((name) => /^[0-9a-f]{40,64}\.txt$/.test(name) && !shas.has(name.slice(0, -4)));
-  if (stray.length) throw new Refusal('message files name commits outside ' + base + '..HEAD: ' + stray.join(', '));
-  const plan = range.commits.map((commit) => {
-    const file = join(dir, commit.sha + '.txt');
-    return existsSync(file) ? { commit, message: readFileSync(file, 'utf8') } : { commit };
-  });
-  const result = rebuild(git, range.base, plan);
+  const texts = readMessages(dir, new Set(range.commits.map((commit) => commit.sha)), base);
+  const result = rebuild(git, range.base, range.commits.map((commit) => ({ commit, message: texts[commit.sha] })));
   return { base: range.base, old: range.tip, new: result.tip, map: result.map, signing: result.signing };
 }
 
@@ -172,9 +179,34 @@ export function drop(git, { base, drop: revs }) {
   return { base: range.base, old: range.tip, new: result.tip, map: result.map, dropped: [...shas], signing: result.signing };
 }
 
+// Fixup commits leave history and their diffs join the commit they fold into, which keeps its place and its six fields;
+// every later commit is rebuilt on the tree its own diff makes there. The kept commit's committer is named for every
+// folded diff, so a commit someone else committed takes only diffs that committer committed. Folded authors other than
+// the kept one's are listed, never written: whether one earns a co-author trailer is the message's call.
+export function fold(git, { base, into, fold: revs, messages: dir }) {
+  const range = linearRange(git, base);
+  const inRange = (sha) => range.commits.some((commit) => commit.sha === sha);
+  const target = resolve(git, into, '--into');
+  if (!inRange(target)) throw new Refusal('--into ' + into + ' is not in ' + base + '..HEAD');
+  const folds = new Set(revs.map((rev) => resolve(git, rev, '--fold')));
+  if (folds.has(target)) throw new Refusal('--fold names --into ' + into + ', and a commit cannot fold into itself');
+  const missing = [...folds].filter((sha) => !inRange(sha));
+  if (missing.length) throw new Refusal('--fold names commits outside ' + base + '..HEAD: ' + missing.join(', '));
+  const owner = range.commits.find((commit) => commit.sha === target);
+  const folded = range.commits.filter((commit) => folds.has(commit.sha));
+  const foreign = owner.ce !== config(git, 'user.email') ? folded.filter((commit) => commit.ce !== owner.ce).map((commit) => commit.sha) : [];
+  if (foreign.length) throw new Refusal('--into ' + into + ' was committed by ' + owner.ce + ', who would be named for diffs another committer made: ' + foreign.join(', '));
+  const kept = range.commits.filter((commit) => !folds.has(commit.sha));
+  const texts = readMessages(dir, new Set(kept.map((commit) => commit.sha)), base);
+  const plan = kept.map((commit) => ({ commit, message: texts[commit.sha], ...(commit.sha === target ? { folds: folded } : {}) }));
+  const result = rebuild(git, range.base, plan);
+  const authors = [...new Set(folded.filter((commit) => commit.ae !== owner.ae).map((commit) => commit.an + ' <' + commit.ae + '>'))];
+  return { base: range.base, old: range.tip, new: result.tip, map: result.map, into: result.map[target], folded: folded.map((commit) => commit.sha), authors, signing: result.signing };
+}
+
 const identity = (commit) => FIELDS.map((field) => commit[field]).join(' ');
 
-export function verify(git, { old, new: next, placed = [], dropped = [] }) {
+export function verify(git, { old, new: next, placed = [], dropped = [], folded = [] }) {
   const oldSha = resolve(git, old, '--old');
   const newSha = resolve(git, next, '--new');
   const base = git(['merge-base', oldSha, newSha]);
@@ -195,6 +227,12 @@ export function verify(git, { old, new: next, placed = [], dropped = [] }) {
     return commit;
   });
   const droppedShas = new Set(droppedCommits.map((commit) => commit.sha));
+  // A folded commit's diff stays in the tip's tree, so only its identity line leaves the old range.
+  const foldedShas = new Set(folded.map((rev) => {
+    const sha = resolve(git, rev, '--folded');
+    if (!before.some((candidate) => candidate.sha === sha)) throw new Refusal('--folded ' + rev + ' is not in the old range');
+    return sha;
+  }));
   const failures = [];
   const checks = {};
 
@@ -223,7 +261,7 @@ export function verify(git, { old, new: next, placed = [], dropped = [] }) {
   }
   if (checks.tree === 'fail') failures.push('tree: the new tip differs from the old tip by more than the placed and dropped commits\' own diffs');
 
-  const oldKept = before.filter((commit) => !twins.has(commit.sha) && !droppedShas.has(commit.sha));
+  const oldKept = before.filter((commit) => !twins.has(commit.sha) && !droppedShas.has(commit.sha) && !foldedShas.has(commit.sha));
   const newKept = after.filter((commit) => !placedShas.has(commit.sha));
   const first = Array.from({ length: Math.max(oldKept.length, newKept.length) }, (_, i) => i).find((i) => !oldKept[i] || !newKept[i] || identity(oldKept[i]) !== identity(newKept[i]));
   checks.identity = first === undefined ? 'pass' : 'fail';
@@ -254,14 +292,15 @@ export function main(argv) {
   try {
     ({ values, positionals: [command] } = parseArgs({ args: argv, allowPositionals: true, options: {
       repo: { type: 'string' }, base: { type: 'string' }, messages: { type: 'string' }, late: { type: 'string' }, date: { type: 'string' },
-      old: { type: 'string' }, new: { type: 'string' }, placed: { type: 'string', multiple: true }, drop: { type: 'string', multiple: true }, dropped: { type: 'string', multiple: true }, help: { type: 'boolean' },
+      old: { type: 'string' }, new: { type: 'string' }, placed: { type: 'string', multiple: true }, drop: { type: 'string', multiple: true }, dropped: { type: 'string', multiple: true },
+      into: { type: 'string' }, fold: { type: 'string', multiple: true }, folded: { type: 'string', multiple: true }, help: { type: 'boolean' },
     } }));
     if (values.help) {
       console.log(USAGE);
       return 0;
     }
-    if (!['messages', 'place', 'drop', 'verify'].includes(command)) throw new Refusal('name messages, place, drop or verify');
-    const required = { messages: ['repo', 'base', 'messages'], place: ['repo', 'base', 'late', 'date'], drop: ['repo', 'base', 'drop'], verify: ['repo', 'old', 'new'] }[command];
+    if (!['messages', 'place', 'drop', 'fold', 'verify'].includes(command)) throw new Refusal('name messages, place, drop, fold or verify');
+    const required = { messages: ['repo', 'base', 'messages'], place: ['repo', 'base', 'late', 'date'], drop: ['repo', 'base', 'drop'], fold: ['repo', 'base', 'into', 'fold'], verify: ['repo', 'old', 'new'] }[command];
     const missing = required.filter((name) => !values[name]);
     if (missing.length) throw new Refusal('missing ' + missing.map((name) => '--' + name).join(', '));
     if (!existsSync(values.repo)) throw new Refusal('--repo ' + values.repo + ' does not exist');
@@ -274,7 +313,7 @@ export function main(argv) {
   }
   const git = gitIn(values.repo);
   try {
-    const result = command === 'messages' ? messages(git, values) : command === 'place' ? place(git, values) : command === 'drop' ? drop(git, values) : verify(git, values);
+    const result = { messages, place, drop, fold, verify }[command](git, values);
     console.log(JSON.stringify(result, null, 2));
     return command === 'verify' && !result.ok ? 1 : 0;
   } catch (error) {
