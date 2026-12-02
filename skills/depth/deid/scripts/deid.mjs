@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 // Find one person's or one organization's values (needles) in a shared tree, replace them from a recorded decision file, and
-// list the commits whose patches or messages carry them. Output names each needle by its label, never by its value.
+// list where the history a clone receives carries them. Output names each needle by its label, never by its value.
 // Usage: node deid.mjs scan <root> --needles <file> [--decisions <file>] [--no-git] [--json]
 //        node deid.mjs apply <root> --needles <file> --decisions <file> [--no-git] [--json]
 //        node deid.mjs history <root> --needles <file> [--decisions <file>] [--rev <rev>]... [--json]
@@ -95,12 +95,13 @@ export function loadDecisions(file, needles) {
   });
 }
 
+// A hit with no file (a commit message, an identity, a ref) is decided only by a row without paths.
 export function decide(decisions, label, file) {
-  return decisions.find((d) => d.needle === label && (!d.paths || d.paths.some((re) => re.test(file)))) || null;
+  return decisions.find((d) => d.needle === label && (!d.paths || (file !== null && d.paths.some((re) => re.test(file))))) || null;
 }
 
-function git(root, args) {
-  const run = spawnSync('git', ['-C', root, '-c', 'core.quotePath=false', ...args], { maxBuffer: 1 << 30 });
+function git(root, args, input) {
+  const run = spawnSync('git', ['-C', root, '-c', 'core.quotePath=false', ...args], { input, maxBuffer: 1 << 30 });
   if (run.error) throw run.error;
   return { status: run.status, stdout: run.stdout, stderr: run.stderr.toString() };
 }
@@ -133,8 +134,8 @@ export function listFiles(root, { useGit = true, exclude = [] } = {}) {
 const UTF8 = new TextDecoder('utf-8', { fatal: true });
 
 // Text is UTF-8 with no NUL byte; anything else is searched byte for byte as latin1 and only ever reported, never rewritten.
-function readText(path) {
-  const bytes = readFileSync(path);
+// History decodes each past file the same way, so it finds what a scan of that file would.
+function decodeText(bytes) {
   if (!bytes.includes(0)) {
     try {
       return { text: UTF8.decode(bytes), binary: false };
@@ -144,6 +145,8 @@ function readText(path) {
   }
   return { text: bytes.toString('latin1'), binary: true };
 }
+
+const readText = (path) => decodeText(readFileSync(path));
 
 function lineStarts(text) {
   const starts = [0];
@@ -184,16 +187,31 @@ export function scan(root, needles, { decisions = [], useGit = true, exclude = [
 }
 
 // Overlapping hits resolve to the earliest, then the longest, so a full name is replaced before the first name inside it.
-export function rewrite(text, needles, decisions, file) {
+function pick(text, needles) {
   const all = needles.flatMap((n) => matches(n, text)).sort((a, b) => a.start - b.start || b.end - a.end);
   const chosen = [];
   for (const m of all) if (!chosen.length || m.start >= chosen.at(-1).end) chosen.push(m);
+  return chosen;
+}
+
+// A path or ref name that is printed shows each needle in it as <label>.
+export function mask(text, needles) {
+  let out = '';
+  let at = 0;
+  for (const m of pick(text, needles)) {
+    out += text.slice(at, m.start) + '<' + m.label + '>';
+    at = m.end;
+  }
+  return out + text.slice(at);
+}
+
+export function rewrite(text, needles, decisions, file) {
   let out = '';
   let at = 0;
   let replaced = 0;
   let kept = 0;
   const open = [];
-  for (const m of chosen) {
+  for (const m of pick(text, needles)) {
     const d = decide(decisions, m.label, file);
     if (d && d.replace !== null) {
       out += text.slice(at, m.start) + d.replace;
@@ -235,69 +253,108 @@ export function apply(root, needles, decisions, { useGit = true, exclude = [] } 
   return { changed, kept, unresolved };
 }
 
-// Read-only: the commits whose patch adds a needle to a file, and the commits whose message carries one. Nothing is moved or written.
+const ABSENT = '000000';
+const SUBMODULE = '160000';
+
+// One row per file a commit changed, from git log --raw -z: ':' once per parent, then a mode per parent and the result, an
+// object id per parent and the result, and the status, followed by the path. A merge lists only a path that differs from
+// every parent.
+function changedFiles(root, revs) {
+  const run = git(root, ['log', ...revs, '--raw', '-z', '--no-abbrev', '--no-renames', '--diff-merges=combined', '--format=%x1eDEID %H']);
+  if (run.status !== 0) throw new InputError('git log failed: ' + run.stderr.trim());
+  const rows = [];
+  for (const record of run.stdout.toString('utf8').split('\x1eDEID ').slice(1)) {
+    const tokens = record.split('\0');
+    const commit = tokens[0].trim();
+    for (let i = 1; i < tokens.length; i++) {
+      const meta = tokens[i].replace(/^\n/, '');
+      if (!meta.startsWith(':')) continue;
+      const n = meta.match(/^:+/)[0].length;
+      const fields = meta.slice(n).split(' ');
+      const parents = [];
+      for (let p = 0; p < n; p++) parents.push({ mode: fields[p], blob: fields[n + 1 + p] });
+      rows.push({ commit, path: tokens[++i], mode: fields[n], blob: fields[2 * n + 1], parents });
+    }
+  }
+  return rows;
+}
+
+// How many times each needle occurs in each past file, read once per blob through git cat-file --batch.
+function blobCounts(root, ids, needles) {
+  const counts = new Map();
+  const list = [...ids];
+  for (let i = 0; i < list.length; i += 500) {
+    const chunk = list.slice(i, i + 500);
+    const run = git(root, ['cat-file', '--batch'], chunk.join('\n') + '\n');
+    if (run.status !== 0) throw new InputError('git cat-file failed: ' + run.stderr.trim());
+    let at = 0;
+    for (const id of chunk) {
+      const eol = run.stdout.indexOf(10, at);
+      const header = run.stdout.toString('latin1', at, eol).split(' ');
+      if (header[1] !== 'blob') throw new InputError('history cannot read the past file ' + id + ' (' + header.slice(1).join(' ') + '); a partial clone leaves past contents unread');
+      const size = Number(header[2]);
+      const { text } = decodeText(run.stdout.subarray(eol + 1, eol + 1 + size));
+      counts.set(id, new Map(needles.map((n) => [n.label, matches(n, text).length])));
+      at = eol + 1 + size + 1;
+    }
+  }
+  return counts;
+}
+
+// Read-only: everything a clone receives that carries a needle. A commit enters a needle into a file when the file it wrote
+// holds more of it than the same path in every parent, and into a path when no parent had that path: a rename enters the new
+// path, while an edit or merge that only carries a needle another commit entered is not listed. Commit messages, author and committer identities,
+// ref names, and annotated tags' taggers and messages are read too. Paths and ref names are printed masked; nothing is moved
+// or written.
 export function history(root, needles, { decisions = [], revs = ['--all'] } = {}) {
   if (git(root, ['rev-parse', '--git-dir']).status !== 0) throw new InputError('history needs a git repository: ' + root);
-  const byLabel = new Map(needles.map((n) => [n.label, { label: n.label, content: [], messages: [] }]));
-  const patch = git(root, ['log', ...revs, '-p', '-U0', '--text', '--no-color', '--no-ext-diff', '--no-textconv', '--no-renames', '--diff-merges=first-parent', '--format=%x1eDEID %H']);
-  if (patch.status !== 0) throw new InputError('git log failed: ' + patch.stderr.trim());
-  let commit = null;
-  let path = null;
-  let added = [];
-  let oldLeft = 0;
-  let newLeft = 0;
-  const flush = () => {
-    if (commit && path && added.length) {
-      const body = added.join('\n');
-      for (const needle of needles) {
-        if (!matches(needle, body).length || decide(decisions, needle.label, path)?.keep) continue;
-        const entries = byLabel.get(needle.label).content;
-        if (!entries.some((e) => e.commit === commit && e.path === path)) entries.push({ commit, path });
-      }
-    }
-    added = [];
-  };
-  for (const line of patch.stdout.toString('utf8').split('\n')) {
-    if (oldLeft > 0 || newLeft > 0) {
-      if (line.startsWith('+')) {
-        added.push(line.slice(1));
-        newLeft--;
-      } else if (line.startsWith('-')) oldLeft--;
-      else if (line.startsWith(' ')) {
-        oldLeft--;
-        newLeft--;
-      }
-      continue;
-    }
-    if (line.startsWith('\x1eDEID ')) {
-      flush();
-      commit = line.slice(6).trim();
-      path = null;
-    } else if (line.startsWith('diff --git ')) {
-      flush();
-      path = null;
-    } else if (line.startsWith('+++ ')) {
-      const target = line.slice(4).replace(/^"(.*)"$/, '$1');
-      path = target === '/dev/null' ? null : target.replace(/^b\//, '');
-    } else if (line.startsWith('@@ ')) {
-      const hunk = line.match(/^@@ -\d+(?:,(\d+))? \+\d+(?:,(\d+))? @@/);
-      if (hunk) {
-        oldLeft = hunk[1] === undefined ? 1 : Number(hunk[1]);
-        newLeft = hunk[2] === undefined ? 1 : Number(hunk[2]);
-      }
+  const byLabel = new Map(needles.map((n) => [n.label, { label: n.label, content: [], paths: [], messages: [], identities: [], refs: [] }]));
+  const open = (needle, file) => !decide(decisions, needle.label, file)?.keep;
+  const rows = changedFiles(root, revs);
+  const isBlob = (mode) => mode !== ABSENT && mode !== SUBMODULE;
+  const ids = new Set();
+  for (const row of rows) for (const side of [row, ...row.parents]) if (isBlob(side.mode)) ids.add(side.blob);
+  const counts = blobCounts(root, ids, needles);
+  const count = (side, label) => (isBlob(side.mode) ? counts.get(side.blob).get(label) : 0);
+  for (const row of rows) {
+    if (row.mode === ABSENT) continue;
+    for (const needle of needles) {
+      if (!open(needle, row.path)) continue;
+      const entry = byLabel.get(needle.label);
+      const shown = { commit: row.commit, path: mask(row.path, needles) };
+      if (matches(needle, row.path).length && row.parents.every((p) => p.mode === ABSENT)) entry.paths.push(shown);
+      const now = count(row, needle.label);
+      if (now && row.parents.every((p) => now > count(p, needle.label))) entry.content.push(shown);
     }
   }
-  flush();
-  const log = git(root, ['log', ...revs, '--format=%H%x1f%B%x1e']);
+  const log = git(root, ['log', ...revs, '--format=%H%x1f%an <%ae>%x1f%cn <%ce>%x1f%B%x1e']);
   if (log.status !== 0) throw new InputError('git log failed: ' + log.stderr.trim());
   let commits = 0;
-  for (const entry of log.stdout.toString('utf8').split('\x1e')) {
-    const [id, body] = entry.replace(/^\n/, '').split('\x1f');
-    if (!id || body === undefined) continue;
+  for (const record of log.stdout.toString('utf8').split('\x1e')) {
+    const [id, author, committer, ...body] = record.replace(/^\n/, '').split('\x1f');
+    if (!id || !body.length) continue;
     commits++;
-    for (const needle of needles) if (matches(needle, body).length) byLabel.get(needle.label).messages.push(id);
+    for (const needle of needles) {
+      if (!open(needle, null)) continue;
+      const entry = byLabel.get(needle.label);
+      if (matches(needle, body.join('\x1f')).length) entry.messages.push(id);
+      if (matches(needle, author).length || matches(needle, committer).length) entry.identities.push(id);
+    }
   }
-  return { revs, commits, needles: [...byLabel.values()].filter((e) => e.content.length || e.messages.length) };
+  const refList = git(root, ['for-each-ref', '--format=%(refname)%1f%(refname:short)%1f%(objecttype)%1f%(taggername) %(taggeremail)%1f%(contents)%1e']);
+  if (refList.status !== 0) throw new InputError('git for-each-ref failed: ' + refList.stderr.trim());
+  let refs = 0;
+  for (const record of refList.stdout.toString('utf8').split('\x1e')) {
+    const [name, short, type, tagger, ...message] = record.replace(/^\n/, '').split('\x1f');
+    if (!name || !(revs.includes('--all') || revs.includes(name) || revs.includes(short))) continue;
+    refs++;
+    const tag = type === 'tag' ? tagger + '\n' + message.join('\x1f') : '';
+    for (const needle of needles) {
+      if (open(needle, null) && (matches(needle, name).length || matches(needle, tag).length)) byLabel.get(needle.label).refs.push(mask(name, needles));
+    }
+  }
+  const found = (e) => e.content.length || e.paths.length || e.messages.length || e.identities.length || e.refs.length;
+  return { revs, commits, refs, needles: [...byLabel.values()].filter(found) };
 }
 
 const where = (h) => h.file + (h.binary ? ' (not UTF-8 text)' : ':' + h.line + ':' + h.column);
@@ -320,10 +377,13 @@ function formatHistory(result) {
   for (const e of result.needles) {
     out.push(e.label);
     for (const c of e.content) out.push('  content ' + c.commit.slice(0, 12) + ' ' + c.path);
+    for (const c of e.paths) out.push('  path ' + c.commit.slice(0, 12) + ' ' + c.path);
     for (const id of e.messages) out.push('  message ' + id.slice(0, 12));
+    for (const id of e.identities) out.push('  identity ' + id.slice(0, 12));
+    for (const ref of e.refs) out.push('  ref ' + ref);
   }
-  out.push(result.commits + ' commit(s) read from ' + result.revs.join(' ') + '; ' + result.needles.length + ' needle(s) found in history; nothing was rewritten');
-  if (result.needles.some((e) => e.content.length)) out.push('Past file contents carry needles. Removing them means rewriting every listed commit and its descendants with a content-rewriting tool, then a force push of each ref; clones, forks and the host may still serve the old commits. That decision is the owner\'s, and this scan ran none of it.');
+  out.push(result.commits + ' commit(s) and ' + result.refs + ' ref(s) read from ' + result.revs.join(' ') + '; ' + result.needles.length + ' needle(s) found in history; nothing was rewritten');
+  if (result.needles.some((e) => e.content.length || e.paths.length || e.identities.length || e.refs.length)) out.push('Past file contents, paths, author or committer identities or refs carry needles. Removing them means rewriting every listed commit and its descendants with a history-rewriting tool, renaming or re-creating each listed ref, then a force push of each ref; clones, forks and the host may still serve the old commits. That decision is the owner\'s, and this scan ran none of it.');
   if (result.needles.some((e) => e.messages.length)) out.push('Commit messages carry needles: hand the listed commits to the human to run /re0-git.');
   return out.join('\n');
 }
