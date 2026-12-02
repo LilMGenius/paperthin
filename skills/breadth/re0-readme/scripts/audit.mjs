@@ -2,7 +2,7 @@
 // Report the lines of a repository's README.md written for an agent, the lines of its AGENTS.md written for a person, and
 // the manifests (package.json, plugin and marketplace files, agents/openai.yaml) whose names or addresses disagree.
 // The rules are one table with stable ids; every matching rule is reported, sorted by file, line and id.
-// Usage: node audit.mjs [<repo-root>] [--kind app|cli|library|skills] [--loop-dir <name>]... [--host <owner/repo> [--fix]] [--strict] [--json] [--rules]
+// Usage: node audit.mjs [<repo-root>] [--kind app|cli|library|skills] [--loop-dir <name>]... [--since <commit>] [--host <owner/repo> [--fix]] [--strict] [--json] [--rules]
 // Exit codes: 0 no fail finding; 1 a fail finding, any finding under --strict, or no AGENTS.md; 2 usage or an unreadable input.
 import { spawnSync } from 'node:child_process';
 import { existsSync, readFileSync, readdirSync, realpathSync, statSync } from 'node:fs';
@@ -11,7 +11,7 @@ import { fileURLToPath } from 'node:url';
 import { parseArgs } from 'node:util';
 
 export const KINDS = Object.freeze(['app', 'cli', 'library', 'skills']);
-const USAGE = 'usage: node audit.mjs [<repo-root>] [--kind ' + KINDS.join('|') + '] [--loop-dir <name>]... [--host <owner/repo> [--fix]] [--strict] [--json] [--rules]';
+const USAGE = 'usage: node audit.mjs [<repo-root>] [--kind ' + KINDS.join('|') + '] [--loop-dir <name>]... [--since <commit>] [--host <owner/repo> [--fix]] [--strict] [--json] [--rules]';
 
 export class InputError extends Error {}
 
@@ -449,9 +449,45 @@ export function auditManifests(root) {
   hits.sort((a, b) => a.file.localeCompare(b.file) || a.id.localeCompare(b.id));
   return { file: 'manifests', missing: false, repository: repo.name, hits };
 }
+// A file redrafted from scratch can lose what the old one knew. Every link target, URL, inline code span and fenced line
+// README.md and the agent guide (AGENTS.md, or CLAUDE.md read as it) held at the given commit is looked for in those files
+// now and in the local Markdown files they link; each one found nowhere is a lead to place, never a verdict, so it is a note.
+const GUIDES = ['README.md', 'AGENTS.md', 'CLAUDE.md'];
+export const DROP_RULE = Object.freeze({ id: 'D1', why: 'held at the given commit, found in no current guide nor a doc they link' });
+export function anchors(text) {
+  const found = [];
+  for (const { n, raw, code } of parse(text).lines) {
+    const seen = new Set();
+    const add = (value) => { const v = value.trim(); if (v && !seen.has(v)) { seen.add(v); found.push({ line: n, text: v }); } };
+    if (code) {
+      if (!FENCE.test(raw)) add(raw);
+      continue;
+    }
+    for (const m of raw.matchAll(/\]\(\s*<?([^)\s>]+)/g)) add(m[1]);
+    for (const m of raw.matchAll(/\b(?:href|src)\s*=\s*["']([^"']+)["']/gi)) add(m[1]);
+    for (const m of raw.matchAll(/https?:\/\/[^\s)<>"'\x60\]]+/g)) add(m[0].replace(/[.,;:!?]+$/, ''));
+    for (const m of raw.matchAll(/\x60([^\x60]+)\x60/g)) add(m[1]);
+  }
+  return found;
+}
 
+export function auditDropped(root, since) {
+  const git = (...args) => spawnSync('git', ['-C', root, ...args], { encoding: 'utf8' });
+  if (git('rev-parse', '--verify', '--quiet', since + '^{commit}').status !== 0) throw new InputError('not a commit: ' + since);
+  const read = (path) => (existsSync(join(root, path)) ? readFileSync(join(root, path), 'utf8') : '');
+  const now = GUIDES.map(read);
+  const linked = now.flatMap((text) => [...text.matchAll(/\]\(\s*<?([^)\s>#]+\.md)(?:#[^)\s>]*)?>?\)/g)].map((m) => m[1]));
+  const current = [...now, ...[...new Set(linked)].filter((path) => !/^[a-z]+:/i.test(path)).map(read)].join('\n');
+  const hits = [];
+  for (const file of GUIDES) {
+    const old = git('show', since + ':' + file);
+    if (old.status !== 0) continue;
+    for (const anchor of anchors(old.stdout)) if (!current.includes(anchor.text)) hits.push({ file, line: anchor.line, id: DROP_RULE.id, sev: 'note', why: DROP_RULE.why, text: anchor.text.slice(0, 120) });
+  }
+  return { file: 'dropped', missing: false, since, hits };
+}
 
-export function audit(root, { kind, loopDirs = [], strict = false } = {}) {
+export function audit(root, { kind, loopDirs = [], strict = false, since } = {}) {
   if (!isDir(root)) throw new InputError('not a directory: ' + root);
   if (kind !== undefined && !KINDS.includes(kind)) throw new InputError('kind must be one of ' + KINDS.join(', '));
   const resolvedKind = kind ?? detectKind(root);
@@ -460,12 +496,13 @@ export function audit(root, { kind, loopDirs = [], strict = false } = {}) {
   const readme = scan(root, 'README.md', resolvedKind, rules);
   const agents = scan(root, 'AGENTS.md', resolvedKind, rules);
   const manifests = auditManifests(root);
+  const dropped = since === undefined ? null : auditDropped(root, since);
   const failing = (hit) => hit.sev === 'fail' || (strict && (hit.sev === 'note' || hit.sev === 'warn'));
-  const all = [...readme.hits, ...agents.hits, ...manifests.hits];
+  const all = [...readme.hits, ...agents.hits, ...manifests.hits, ...(dropped ? dropped.hits : [])];
   for (const hit of all) hit.failing = failing(hit);
   const fails = all.filter((hit) => hit.failing).length + (agents.missing ? 1 : 0);
   const notes = all.length - all.filter((hit) => hit.failing).length;
-  return { root, kind: resolvedKind, kindSource: kind ? 'given' : 'detected', strict, localDirs, readme, agents, manifests, fails, notes, ok: fails === 0 };
+  return { root, kind: resolvedKind, kindSource: kind ? 'given' : 'detected', strict, localDirs, readme, agents, manifests, dropped, fails, notes, ok: fails === 0 };
 }
 
 export function format(result) {
@@ -482,6 +519,11 @@ export function format(result) {
   const m = result.manifests;
   out.push('manifests: ' + (m.hits.length ? m.hits.length + ' fail' : 'clean') + ' (repository ' + m.repository + ')');
   for (const hit of m.hits) out.push('  FAIL ' + hit.id + ' ' + hit.file + ' ' + hit.why + ': ' + hit.text);
+  const d = result.dropped;
+  if (d) {
+    out.push('since ' + d.since + ': ' + (d.hits.length ? d.hits.length + ' dropped' : 'nothing dropped'));
+    for (const hit of d.hits) out.push('  ' + (hit.failing ? 'FAIL ' : hit.sev + ' ') + hit.id + ' ' + hit.file + ' L' + hit.line + ' ' + hit.why + ': ' + hit.text);
+  }
   out.push(result.fails ? 'AUDIENCE RED ' + result.fails : 'AUDIENCE GREEN' + (result.notes ? ' (' + result.notes + ' note)' : ''));
   return out.join('\n');
 }
@@ -491,7 +533,7 @@ export function main(argv) {
   let positionals;
   try {
     ({ values, positionals } = parseArgs({ args: argv, allowPositionals: true, options: {
-      host: { type: 'string' }, kind: { type: 'string' }, 'loop-dir': { type: 'string', multiple: true, default: [] },
+      host: { type: 'string' }, kind: { type: 'string' }, since: { type: 'string' }, 'loop-dir': { type: 'string', multiple: true, default: [] },
       strict: { type: 'boolean' }, fix: { type: 'boolean' }, json: { type: 'boolean' }, rules: { type: 'boolean' }, help: { type: 'boolean' },
     } }));
   } catch (error) {
@@ -506,8 +548,8 @@ export function main(argv) {
     return 0;
   }
   if (values.host !== undefined) {
-    if (positionals.length || values.kind !== undefined || values['loop-dir'].length || values.rules) {
-      console.error('host cannot be combined with a root, --kind, --loop-dir or --rules');
+    if (positionals.length || values.kind !== undefined || values['loop-dir'].length || values.since !== undefined || values.rules) {
+      console.error('host cannot be combined with a root, --kind, --loop-dir, --since or --rules');
       return 2;
     }
     try {
@@ -529,6 +571,7 @@ export function main(argv) {
   if (values.rules) {
     for (const r of buildRules([])) console.log(r.id + '  ' + r.file.padEnd(9) + ' ' + KINDS.map((k) => k + '=' + r.sev[k]).join(' ') + '  ' + r.why);
     for (const r of MANIFEST_RULES) console.log(r.id + '  manifests ' + KINDS.map((k) => k + '=fail').join(' ') + '  ' + r.why);
+    console.log(DROP_RULE.id + '  --since   ' + KINDS.map((k) => k + '=note').join(' ') + '  ' + DROP_RULE.why);
     return 0;
   }
   if (positionals.length > 1) {
@@ -537,7 +580,7 @@ export function main(argv) {
   }
   let result;
   try {
-    result = audit(positionals[0] ?? process.cwd(), { kind: values.kind, loopDirs: values['loop-dir'], strict: values.strict === true });
+    result = audit(positionals[0] ?? process.cwd(), { kind: values.kind, loopDirs: values['loop-dir'], strict: values.strict === true, since: values.since });
   } catch (error) {
     if (error instanceof InputError) {
       console.error('audit: ' + error.message + '\n' + USAGE);
