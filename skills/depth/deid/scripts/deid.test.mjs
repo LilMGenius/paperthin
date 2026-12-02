@@ -44,7 +44,7 @@ function cli(...args) {
 }
 
 function git(cwd, ...args) {
-  const run = spawnSync('git', ['-c', 'commit.gpgsign=false', '-c', 'core.hooksPath=.no-hooks', '-c', 'user.name=Tester', '-c', 'user.email=tester@example.com', ...args], { cwd, encoding: 'utf8', env });
+  const run = spawnSync('git', ['-c', 'commit.gpgsign=false', '-c', 'tag.gpgsign=false', '-c', 'core.hooksPath=.no-hooks', '-c', 'init.defaultBranch=main', '-c', 'core.editor=true', '-c', 'user.name=Tester', '-c', 'user.email=tester@example.com', ...args], { cwd, encoding: 'utf8', env });
   assert.equal(run.status, 0, run.stderr);
   return run.stdout.trim();
 }
@@ -186,6 +186,108 @@ test('history reports the commit that introduced each needle and the messages th
   assert.doesNotMatch(text.out, /Jane/);
   assert.match(text.out, /re0-git/);
   assert.match(text.out, /force push/);
+});
+
+// A history that reads clean at the tip and in every added line still hands each of these to whoever clones it.
+const OWNER = [
+  { label: 'person.name', value: 'Jane Roe' },
+  { label: 'person.slug', value: 'jane-roe' },
+  { label: 'person.email', value: 'jane.roe@corp-mail.net', ci: true },
+  { label: 'person.legacy', value: 'José Ruíz' },
+];
+const AS_OWNER = ['-c', 'user.name=Jane Roe', '-c', 'user.email=jane.roe@corp-mail.net'];
+
+function planted() {
+  const root = tree({ 'a.txt': 'start\n' });
+  git(root, 'init', '-q');
+  git(root, 'add', '.');
+  git(root, 'commit', '-q', '-m', 'chore: start');
+  const at = {};
+  const commit = (name, message, ...args) => {
+    git(root, ...args, 'commit', '-q', '-m', message);
+    at[name] = git(root, 'rev-parse', 'HEAD');
+  };
+  mkdirSync(join(root, 'clients', 'jane-roe'), { recursive: true });
+  writeFileSync(join(root, 'clients', 'jane-roe', 'notes.md'), 'the client\n');
+  git(root, 'add', '.');
+  commit('path', 'feat: add client notes');
+  writeFileSync(join(root, 'legacy.txt'), Buffer.from('Jos\xe9 Ru\xedz\n', 'latin1'));
+  writeFileSync(join(root, 'old notes.txt'), 'mail jane.roe@corp-mail.net\n');
+  git(root, 'add', '.');
+  commit('content', 'feat: add legacy export');
+  writeFileSync(join(root, 'a.txt'), 'start\nmore\n');
+  git(root, 'add', '.');
+  commit('identity', 'chore: more', ...AS_OWNER);
+  git(root, 'tag', '-a', 'v1', '-m', 'delivered to Jane Roe');
+  git(root, 'branch', 'client/jane-roe');
+  git(root, 'rm', '-q', '-r', 'clients', 'legacy.txt', 'old notes.txt');
+  git(root, 'mv', 'a.txt', 'b.txt');
+  commit('clean', 'chore: drop client files');
+  return { root, at };
+}
+
+test('history reads what every clone receives: past paths, contents that are not UTF-8 text, identities and refs', () => {
+  const { root, at } = planted();
+  const needles = records('n.json', OWNER);
+  assert.equal(cli('scan', root, '--needles', needles).status, 0);
+  const run = cli('history', root, '--needles', needles, '--json');
+  assert.equal(run.status, 3, run.out);
+  const found = Object.fromEntries(run.json().needles.map((e) => [e.label, e]));
+  assert.deepEqual(found['person.slug'].paths, [{ commit: at.path, path: 'clients/<person.slug>/notes.md' }]);
+  assert.deepEqual(found['person.slug'].refs, ['refs/heads/client/<person.slug>']);
+  assert.deepEqual(found['person.legacy'].content, [{ commit: at.content, path: 'legacy.txt' }]);
+  assert.deepEqual(found['person.email'].content, [{ commit: at.content, path: 'old notes.txt' }]);
+  assert.deepEqual(found['person.email'].identities, [at.identity]);
+  assert.deepEqual(found['person.name'].identities, [at.identity]);
+  assert.deepEqual(found['person.name'].refs, ['refs/tags/v1']);
+  assert.ok(!Object.values(found).some((e) => [...e.content, ...e.paths].some((c) => c.commit === at.clean)), 'a commit that only renames or removes enters nothing');
+  const text = cli('history', root, '--needles', needles);
+  assert.doesNotMatch(text.out, /Jane|jane|José|Jos�|corp-mail/);
+  assert.match(text.out, /path [0-9a-f]{12} clients\/<person\.slug>\/notes\.md\n/);
+  assert.match(text.out, /content [0-9a-f]{12} old notes\.txt\n/);
+});
+
+test('history names the commit a needle entered by, never a merge or an edit that only carried it', () => {
+  const root = tree({ 'a.txt': 'start\n', 'b.txt': 'other\n' });
+  git(root, 'init', '-q');
+  git(root, 'add', '.');
+  git(root, 'commit', '-q', '-m', 'chore: start');
+  git(root, 'checkout', '-q', '-b', 'side');
+  writeFileSync(join(root, 'a.txt'), 'owner Jane Roe\n');
+  git(root, 'commit', '-q', '-am', 'feat: owner');
+  const entered = git(root, 'rev-parse', 'HEAD');
+  writeFileSync(join(root, 'a.txt'), 'the owner Jane Roe, again\n');
+  git(root, 'commit', '-q', '-am', 'fix: reword the owner line');
+  git(root, 'checkout', '-q', 'main');
+  writeFileSync(join(root, 'b.txt'), 'other\nmore\n');
+  git(root, 'commit', '-q', '-am', 'chore: more');
+  git(root, 'merge', '-q', '--no-ff', '--no-commit', 'side');
+  writeFileSync(join(root, 'c.txt'), 'merged by Jane Roe\n');
+  git(root, 'add', 'c.txt');
+  git(root, 'commit', '-q', '-m', 'chore: merge side');
+  const evil = git(root, 'rev-parse', 'HEAD');
+  git(root, 'mv', 'c.txt', 'd.txt');
+  git(root, 'commit', '-q', '-m', 'chore: rename');
+  const renamed = git(root, 'rev-parse', 'HEAD');
+  const run = cli('history', root, '--needles', records('n.json', [{ label: 'person.name', value: 'Jane Roe' }]), '--json');
+  assert.equal(run.status, 3, run.out);
+  assert.deepEqual(run.json().needles[0].content.map((c) => c.commit + ':' + c.path).sort(), [entered + ':a.txt', evil + ':c.txt', renamed + ':d.txt'].sort());
+});
+
+test('a keep without paths also covers messages, identities and refs, and a scoped keep only its own paths', () => {
+  const { root, at } = planted();
+  const needles = records('n.json', OWNER);
+  const decisions = records('d.json', [
+    { needle: 'person.slug', keep: 'the published client folder', paths: ['clients/**'] },
+    { needle: 'person.name', keep: 'the public author credit' },
+    { needle: 'person.email', keep: 'the public commit address' },
+    { needle: 'person.legacy', replace: 'the operator' },
+  ]);
+  const found = Object.fromEntries(cli('history', root, '--needles', needles, '--decisions', decisions, '--json').json().needles.map((e) => [e.label, e]));
+  assert.deepEqual(Object.keys(found).sort(), ['person.legacy', 'person.slug']);
+  assert.deepEqual(found['person.slug'].paths, []);
+  assert.deepEqual(found['person.slug'].refs, ['refs/heads/client/<person.slug>']);
+  assert.deepEqual(found['person.legacy'].content, [{ commit: at.content, path: 'legacy.txt' }]);
 });
 
 test('history over a clean repository exits 0', () => {
