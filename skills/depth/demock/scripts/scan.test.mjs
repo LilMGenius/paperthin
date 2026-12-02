@@ -62,6 +62,48 @@ test('a Python except that returns None is a candidate', () => {
   assert.match(run.json().candidates[0].evidence, /except Exception: \.\.\. return None/);
 });
 
+test('a setting read that falls back to a development value or a sample secret is a candidate', () => {
+  const root = repo({
+    'src/config.js': [
+      "export const apiUrl = process.env.API_URL || 'http://localhost:3000';",
+      "export const sessionSecret = process.env.SESSION_SECRET ?? 'keyboard cat';",
+      'export const port = process.env.PORT || 8080;',
+      "export const region = process.env.REGION || 'eu-west-1';",
+      "export const mode = process.env['NODE_ENV'] || 'development';",
+      "export const apiKey = process.env.API_KEY || '';",
+    ].join('\n') + '\n',
+    'app/settings.py': [
+      'import os',
+      'DEBUG = True',
+      "SECRET_KEY = os.environ.get('SECRET_KEY', 'insecure-key')",
+      "DATABASE_URL = os.getenv('DATABASE_URL') or 'sqlite:///dev.db'",
+      "TIME_ZONE = os.getenv('TIME_ZONE', 'UTC')",
+      'app.run(debug=True)',
+    ].join('\n') + '\n',
+  });
+  const run = cli(root, '.', '--json');
+  assert.equal(run.status, 3);
+  assert.deepEqual(found(run), [
+    'app/settings.py:2:dev-default', 'app/settings.py:3:dev-default', 'app/settings.py:4:dev-default', 'app/settings.py:6:dev-default',
+    'src/config.js:1:dev-default', 'src/config.js:2:dev-default', 'src/config.js:5:dev-default',
+  ]);
+});
+
+test('settings files are swept for development values, a sample settings file is not', () => {
+  const root = repo({
+    'compose.yaml': 'services:\n  db:\n    environment:\n      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-postgres}\n      LOG_LEVEL: info\n    command: npm test\n',
+    '.env': 'APP_NAME=shop\nDEBUG=true\nJWT_SECRET=changeme\nSTRIPE_KEY=${STRIPE_KEY}\n',
+    '.env.example': 'DEBUG=true\nJWT_SECRET=changeme\n',
+    'config/app.properties': 'db.password=secret\ndb.url=jdbc:postgresql://db.internal/app\n',
+    'Dockerfile': 'FROM node:22\nENV NODE_ENV=production\nENV ADMIN_PASSWORD=password\n',
+  });
+  const run = cli(root, '.', '--json');
+  assert.equal(run.status, 3);
+  assert.deepEqual(found(run), [
+    '.env:2:dev-default', '.env:3:dev-default', 'Dockerfile:3:dev-default', 'compose.yaml:4:dev-default', 'config/app.properties:1:dev-default',
+  ]);
+});
+
 test('--test-glob adds a test path the default conventions miss', () => {
   const root = repo({ 'qa/notify.js': "jest.mock('./mailer');\n" });
   assert.equal(cli(root, '.').status, 3);

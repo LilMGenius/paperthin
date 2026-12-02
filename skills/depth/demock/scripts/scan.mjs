@@ -1,5 +1,6 @@
 #!/usr/bin/env node
-// List candidates for a test double, a swallowed failure or a placeholder standing on a real code path, outside the test paths.
+// List candidates for a test double, a development setting, a swallowed failure or a placeholder standing on a real code
+// path, outside the test paths.
 // A candidate is a lead for a reader, never a verdict: the skill decides whether it reaches the real path and what it is.
 // Usage: node scan.mjs <paths...> [--test-glob <glob>]... [--json]
 // Exit codes: 0 no candidate; 3 one or more candidates; 2 usage or an unreadable input.
@@ -9,12 +10,17 @@ import { fileURLToPath } from 'node:url';
 import { parseArgs } from 'node:util';
 
 const USAGE = 'usage: node scan.mjs <paths...> [--test-glob <glob>]... [--json]';
-export const KINDS = Object.freeze(['mock-import', 'double-name', 'not-implemented', 'swallow', 'placeholder-return']);
+export const KINDS = Object.freeze(['mock-import', 'double-name', 'not-implemented', 'swallow', 'placeholder-return', 'dev-default']);
 
 export class InputError extends Error {}
 
 const SKIP_DIRS = new Set(['.git', 'node_modules', 'dist', 'build']);
 const SOURCE = new Set(['.js', '.mjs', '.cjs', '.jsx', '.ts', '.mts', '.cts', '.tsx', '.py', '.go', '.java', '.kt', '.kts', '.scala', '.cs', '.rb', '.rs', '.php', '.swift']);
+// Settings files are read for development values only. One named as a sample (.env.example) holds placeholders on purpose,
+// so a directory walk passes it by; a path named outright is still read.
+const SETTINGS = new Set(['.yml', '.yaml', '.toml', '.ini', '.cfg', '.conf', '.properties']);
+const isSettings = (name) => SETTINGS.has(extname(name)) || /^\.env(?:\.|$)/.test(name) || /^Dockerfile(?:\.|$)|\.Dockerfile$/i.test(name);
+const isSample = (name) => name.split('.').some((part) => /^(?:example|sample|template|tmpl|dist)$/i.test(part));
 const TEST_DIRS = new Set(['test', 'tests', '__tests__', 'spec', 'fixtures']);
 const TEST_FILES = [/\.test\.[^/]+$/, /\.spec\.[^/]+$/, /^test_[^/]*\.py$/, /_test\.py$/, /_test\.go$/, /^conftest\.py$/];
 
@@ -61,6 +67,41 @@ const LINE_RULES = [
   ['not-implemented', /\braise\s+NotImplementedError\b|\b(?:throw|panic)\b.*\bnot\s+implemented\b|\b(?:todo|unimplemented)!\s*\(/i],
   ['placeholder-return', /\breturn\b.*\b(?:TODO|FIXME|placeholder)\b/i],
 ];
+
+// A development value: a local host, or a word a sample, test or debug setting is written with (not the /dev/ device path).
+const DEV_VALUE = /localhost|127\.0\.0\.1|\[::1\]|(?<![a-z])(?:dev(?!\/)|development|debug|test|testing|example|change[-_ ]?me|insecure|dummy|placeholder|secret|password|passwd|x{3,})(?![a-z])/i;
+const SECRET_NAME = /(?:^|[_.-])(?:secret|password|passwd|salt|credentials?)(?:[_.-]|$)|(?:^|[_.-])(?:key|token)$/i;
+const DEBUG_NAME = /(?:^|[_.-])debug$/i;
+const TRUTHY = /^(?:true|1|yes|on)$/i;
+const STRING = String.raw`(?<value>'[^']*'|"[^"]*"|\x60[^\x60]*\x60)`;
+// A setting read whose literal default stands in when the setting is missing: an environment read in JavaScript, Python,
+// Ruby, Java or Rust, and a shell, compose or property placeholder (${NAME:-value}, ${NAME:value}; not :? or :+).
+const FALLBACKS = [
+  String.raw`(?:process\.env|import\.meta\.env)(?:\.|\[\s*['"\x60])(?<name>\w+)(?:['"\x60]\s*\])?\s*(?:\|\||\?\?)\s*` + STRING,
+  String.raw`\b(?:environ\.get|environ\.setdefault|getenv|ENV\.fetch|getOrDefault)\(\s*['"](?<name>\w+)['"]\s*,\s*(?:default\s*=\s*)?` + STRING,
+  String.raw`(?:(?:environ\.get|getenv)\(|ENV\[)\s*['"](?<name>\w+)['"]\s*[)\]]\s*(?:or|\|\|)\s*` + STRING,
+  String.raw`env::var\(\s*"(?<name>\w+)"\s*\)\s*\.unwrap_or(?:_else)?\(\s*(?:\|[^|]*\|\s*)?` + STRING,
+  String.raw`\$\{(?<name>\w+)(?::?[-=]|:)(?![?+])(?<value>[^}]*)\}`,
+].map((source) => new RegExp(source, 'g'));
+// A setting fixed in place: a quoted value or a debug switch in code, a bare value in a settings file (KEY=value, key: value,
+// export KEY=value, a list item, a Dockerfile ENV or ARG).
+const CODE_SET = /(?<![\w.$])(?<name>[A-Za-z_][\w.]*)\s*[:=]\s*(?<value>'[^']*'|"[^"]*"|True|true|1)(?![\w.])/g;
+const FILE_SET = /^\s*(?:-\s+)?(?:export\s+|ENV\s+|ARG\s+)?(?<name>[\w.-]+)\s*[:=]\s*(?<value>.*?)\s*(?:\s#.*)?$/;
+
+// A fallback is a lead when it is a development value or stands in for a secret; a fixed setting only when it is a sample
+// secret. Either is a lead when it switches debug on, and neither when its value is empty or refers to another setting.
+function devSetting({ name, value }, fallback) {
+  const v = value.trim().replace(/^(['"`])(.*)\1$/, '$2').trim();
+  if (!v || /\$\{|\{\{|%\(/.test(v)) return false;
+  if (DEBUG_NAME.test(name) && TRUTHY.test(v)) return true;
+  return fallback ? SECRET_NAME.test(name) || DEV_VALUE.test(v) : SECRET_NAME.test(name) && DEV_VALUE.test(v);
+}
+
+function devDefault(line, settings) {
+  if (FALLBACKS.some((re) => [...line.matchAll(re)].some((m) => devSetting(m.groups, true)))) return true;
+  if (settings) return devSetting(line.match(FILE_SET)?.groups ?? { name: '', value: '' }, false);
+  return [...line.matchAll(CODE_SET)].some((m) => devSetting(m.groups, false));
+}
 
 function lineOf(starts, index) {
   let lo = 0;
@@ -122,21 +163,26 @@ function pythonSwallows(lines, hits) {
   });
 }
 
-export function scanText(text, ext) {
+export function scanText(text, name) {
   const lines = text.split(/\r?\n/);
   const starts = [0];
   for (let i = 0; i < text.length; i++) if (text[i] === '\n') starts.push(i + 1);
+  const settings = isSettings(name);
   const hits = [];
   lines.forEach((line, i) => {
+    const evidence = line.trim().slice(0, 160);
+    if (devDefault(line, settings)) hits.push({ line: i + 1, kind: 'dev-default', evidence });
+    if (settings) return;
     const seen = new Set();
     for (const [kind, re] of LINE_RULES) {
       if (!seen.has(kind) && re.test(line)) {
         seen.add(kind);
-        hits.push({ line: i + 1, kind, evidence: line.trim().slice(0, 160) });
+        hits.push({ line: i + 1, kind, evidence });
       }
     }
   });
-  if (ext === '.py') pythonSwallows(lines, hits);
+  if (settings) return hits;
+  if (extname(name) === '.py') pythonSwallows(lines, hits);
   else braceSwallows(text, starts, lines, hits);
   return hits.sort((a, b) => a.line - b.line || KINDS.indexOf(a.kind) - KINDS.indexOf(b.kind));
 }
@@ -156,7 +202,7 @@ function walk(dir, files) {
     const full = resolve(dir, entry.name);
     if (entry.isDirectory()) {
       if (!SKIP_DIRS.has(entry.name)) walk(full, files);
-    } else if (entry.isFile() && SOURCE.has(extname(entry.name))) files.push(full);
+    } else if (entry.isFile() && (SOURCE.has(extname(entry.name)) || (isSettings(entry.name) && !isSample(entry.name)))) files.push(full);
   }
 }
 
@@ -177,7 +223,7 @@ export function scan(paths, { testGlobs = [] } = {}) {
         continue;
       }
       scanned++;
-      for (const hit of scanText(readFileSync(file, 'utf8'), extname(file))) candidates.push({ file: rel.startsWith('..') ? toPosix(file) : rel, ...hit });
+      for (const hit of scanText(readFileSync(file, 'utf8'), basename(file))) candidates.push({ file: rel.startsWith('..') ? toPosix(file) : rel, ...hit });
     }
   }
   return { scanned, testFiles, testGlobs, candidates };
