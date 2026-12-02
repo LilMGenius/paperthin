@@ -19,11 +19,11 @@ FRAME -> BUILD -> DRIVE -> RE0-MEMO -> HATE -> RE0-WORK -> BUILD AGAIN
 
 Run the steps in this order.
 
-1. **Frame.** Write the thesis and the quality gates the lap will be judged against.
+1. **Frame.** Write the thesis and the quality gates the lap will be judged against. From the second lap on, the gates start from the plan the last memo or restart left, so each lesson's gate is judged in the lap after it was learned.
 2. **Build.** Build one complete vertical slice.
 3. **Drive.** Drive the slice through its real surface, picked by artifact: a browser for web apps, HTTP for API contracts, desktop UI automation for desktop apps, and the CLI only for data-shaped artifacts. Capture what the drive shows as the lap's evidence.
 4. **Memo.** Call the Skill tool with "re0-memo" to extract lessons, anti-patterns, and next-cycle gates from the lap. The memo lands where that skill's own contract puts it.
-5. **Decide.** You decide whether the next pass iterates in place or restarts, and you state the choice as keep, iterate, or re0-work. For a restart, call the Skill tool with "re0-work". When that call, or the next move, is unclear, call the Skill tool with "nba", which reads cycle state and returns the single next action.
+5. **Decide.** You decide whether the next pass iterates in place or restarts, from the standing the memo measured, and you state the choice as keep, iterate, or re0-work. Which layers a restart keeps is the restart's own call, never settled here. For a restart, call the Skill tool with "re0-work". When that call, or the next move, is unclear, call the Skill tool with "nba", which reads cycle state and returns the single next action.
 6. **Kill the plan.** Attack the next plan before building it. Use the project's adversarial review skill. When that skill is user-invoked only, as `hate` is, the attack is the human's to fire: tell the human to run it, and never call it yourself.
 7. **Version.** Put a version label only on the templates or modules that cleared their gates. The next lap builds again from what survived.
 
@@ -42,7 +42,8 @@ Run the steps in this order.
 
 Before closing each lap:
 
-1. The real surface was driven and evidence captured.
-2. The re0-memo names at least one lesson, anti-pattern, or gate that affects the next pass.
-3. The keep / iterate / re0-work decision is explicit.
-4. Any version label sits only on a quality-cleared template or module.
+1. From the second lap on, the Frame's gates include those the last plan carried.
+2. The real surface was driven and evidence captured.
+3. The re0-memo names at least one lesson, anti-pattern, or gate that affects the next pass.
+4. The keep / iterate / re0-work decision is explicit.
+5. Any version label sits only on a quality-cleared template or module.
