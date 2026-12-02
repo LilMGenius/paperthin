@@ -62,6 +62,41 @@ test('a Python except that returns None is a candidate', () => {
   assert.match(run.json().candidates[0].evidence, /except Exception: \.\.\. return None/);
 });
 
+test('a setting that falls back to a development value is a candidate, a required setting or a plain default is not', () => {
+  const js = [
+    "export const db = process.env.DATABASE_URL || 'postgres://localhost:5432/app';",
+    "export const jwt = process.env['JWT_SECRET'] ?? 'changeme';",
+    'export const port = process.env.PORT || 3000;',
+    "export const dev = process.env.NODE_ENV === 'development';",
+    'export const api = process.env.API_URL;',
+    "export const region = process.env.REGION || 'eu-west-1';",
+  ].join('\n') + '\n';
+  const py = [
+    'import os',
+    "SECRET_KEY = os.environ.get('SECRET_KEY', 'not-for-production')",
+    "HOSTS = os.environ['ALLOWED_HOSTS']",
+    "TIMEOUT = int(os.getenv('TIMEOUT', '30'))",
+    "BROKER = os.getenv('BROKER_URL') or 'redis://127.0.0.1:6379/0'",
+  ].join('\n') + '\n';
+  const root = repo({ 'src/config.js': js, 'settings.py': py, 'tests/config.js': js });
+  const run = cli(root, '.', '--json');
+  assert.equal(run.status, 3);
+  assert.deepEqual(found(run), ['settings.py:2:dev-default', 'settings.py:5:dev-default', 'src/config.js:1:dev-default', 'src/config.js:2:dev-default']);
+});
+
+test('debug mode left on and a switched-off certificate check are candidates, a debug flag read from the environment is not', () => {
+  const root = repo({
+    'app/settings.py': "import os\nDEBUG = True\nVERBOSE = os.environ.get('DEBUG') == '1'\n",
+    'app/fetch.py': 'import requests\ndef fetch(url):\n    return requests.get(url, verify=False)\n',
+    'app/main.py': 'from web import app\napp.run(debug=True)\n',
+    'src/client.js': 'export const agent = new https.Agent({ rejectUnauthorized: false });\n',
+    'src/tls.go': 'package tls\nvar conf = &tls.Config{InsecureSkipVerify: true}\n',
+  });
+  const run = cli(root, '.', '--json');
+  assert.equal(run.status, 3);
+  assert.deepEqual(found(run), ['app/fetch.py:3:dev-default', 'app/main.py:2:dev-default', 'app/settings.py:2:dev-default', 'src/client.js:1:dev-default', 'src/tls.go:2:dev-default']);
+});
+
 test('--test-glob adds a test path the default conventions miss', () => {
   const root = repo({ 'qa/notify.js': "jest.mock('./mailer');\n" });
   assert.equal(cli(root, '.').status, 3);
