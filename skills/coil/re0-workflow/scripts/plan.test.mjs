@@ -145,8 +145,20 @@ test('sip: a human step that writes is closed by a sip once its result returns',
   assert.equal(planted((p) => { at(p, 's4').writes = true; p.steps.push(step('s5', 'sip', ['s4'], ['r3'], { added: 'sip' })); }).status, 0);
 });
 
-test('added: an added check names the skill it adds', () => {
-  assert.deepEqual(planted((p) => { at(p, 's3').target = 'shower'; }).rules, ['added', 'sip']);
+test('added: an installed reviewer takes a missing check\'s place, never one that is not installed, and sip is never an outside read', () => {
+  const stand = (p) => Object.assign(at(p, 's3'), { target: 'review-diff', writes: false }, { members: undefined });
+  assert.equal(planted(stand).status, 0);
+  assert.deepEqual(planted((p) => { stand(p); Object.assign(at(p, 's3'), skip, { reason: 'review-diff is not installed' }); }).rules, ['added']);
+  const judged = (p) => { p.steps = p.steps.filter((s) => s.id !== 's3'); at(p, 's1').writes = false; at(p, 's2').judgment_only = true; at(p, 's4').predecessors = ['s5']; };
+  const read = (target) => (p) => { judged(p); p.steps.splice(2, 0, step('s5', target, ['s2'], ['r2'], { added: 'outside-read' })); };
+  assert.equal(planted(read('review-verdict')).status, 0);
+  assert.deepEqual(planted(read('sip')).rules, ['outside']);
+});
+
+test('added: a check never reviews output its own skill produced', () => {
+  assert.deepEqual(planted((p) => { Object.assign(at(p, 's3'), { target: 'skill-a', writes: false, members: undefined }); }).rules, ['added']);
+  const self = (p) => { p.steps = p.steps.filter((s) => s.id !== 's3'); at(p, 's1').writes = false; Object.assign(at(p, 's2'), { target: 'shower', judgment_only: true }); p.steps.splice(2, 0, step('s5', 'shower', ['s2'], ['r2'], { added: 'outside-read' })); at(p, 's4').predecessors = ['s5']; };
+  assert.deepEqual(planted(self).rules, ['added']);
 });
 
 test('added: the closing sip writes, so a closing sip marked as not writing fails', () => {

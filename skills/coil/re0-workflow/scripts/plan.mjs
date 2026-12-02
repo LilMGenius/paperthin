@@ -2,7 +2,7 @@
 // Check the plan re0-workflow builds before it is shown, and the interruption or final report built from it (--report).
 // The plan arrives as JSON on stdin and nothing is written anywhere: the coordinator keeps its plan in the conversation.
 // Plan: readback, understood_as, requirements [{id, text, unmet?}], steps [{id, target, predecessors, serves, type, precondition,
-// output, skippable, cost_owner, writes, lane, destructive?, members?, judgment_only?, added?, reason?, handoff?, bring_back?}],
+// output, skippable, cost_owner, writes, lane, vcs?, destructive?, members?, user_members?, judgment_only?, added?, reason?, handoff?, bring_back?}],
 // and stop. A no-match or a cycle is reported to the human and never checked here. A report adds approval, stop_reached, outcome and result per step, status and reason per requirement.
 // Usage: <plan json> | node plan.mjs [-] [--report] [--json]
 // Exit codes: 0 every invariant holds; 1 one or more broken, each named; 2 usage error or invalid JSON.
@@ -19,6 +19,7 @@ const LANES = ['model', 'user', 'missing', 'none'];
 // The router applies readback's method itself, never invoking it: applied, skipped for a single named step, or done unchecked without readback installed.
 const READBACKS = ['applied', 'single-named-step', 'missing'];
 // The checks a router adds on its own: one sip closing each stretch that writes, or an outside read after a judgment no sip tastes.
+// When the suite's checker is missing, an installed reviewer takes its place.
 const ADDED = { sip: new Set(['sip']), 'outside-read': new Set(['shower', 'factchk', 'mandela']) };
 const SELF = new Set(['re0-workflow', 'paperthin']);
 const OUTCOMES = ['ran', 'returned', 'skipped', 'handed-off', 'waiting', 'failed'];
@@ -44,7 +45,7 @@ const RULES = [
   ['cost', 'a cost owner other than the one its first type carries'],
   ['skip', 'a skip without a reason, or a dependent of a skip that runs or whose reason does not name the step it lost'],
   ['handoff', 'a user-handoff without what the human does and what to bring back'],
-  ['added', 'an added check on the wrong skill, run by the human, a closing sip that does not write, or one that does not list the checks it runs'],
+  ['added', 'an added check run by the human, a stand-in reviewer that is not installed, a check on output its own skill produced, or a closing sip that does not write or list the checks it runs'],
   ['pipeline', 'a member of a pipeline step reproduced for the same requirement'],
   ['sip', 'a stretch that writes without exactly one closing sip as its last step after every write, or an added sip where nothing is written'],
   ['outside', 'a delivered judgment with no later sip and no single outside read, both, or a read with no judgment or serving another requirement'],
@@ -71,8 +72,10 @@ const typesOf = (step) => (Array.isArray(step.type) ? step.type : [step.type]);
 const only = (step, type) => typesOf(step).length === 1 && typesOf(step)[0] === type;
 const can = (step, type) => typesOf(step).includes(type);
 const runs = (step) => can(step, 'invoke-model-skill') || can(step, 'session-step');
-// A step that writes content and is not itself the closing sip; a pipeline whose members include sip closes its own writes.
-const writer = (step) => step.writes === true && step.target !== 'sip' && !(step.members || []).includes('sip');
+// The step that closes a stretch: sip, or the reviewer added in its place.
+const closes = (step) => step.target === 'sip' || step.added === 'sip';
+// A step that writes content and is not itself the closing check; a pipeline whose members include sip closes its own writes.
+const writer = (step) => step.writes === true && !closes(step) && !(step.members || []).includes('sip');
 // The writes a closing sip covers: those before it in its stretch, where an expected handoff opens a new stretch holding the human's write.
 function covered(steps, sip) {
   let pool = [];
@@ -223,11 +226,17 @@ export function checkPlan(plan) {
     if (filled(s.cost_owner) && TYPES.includes(typesOf(s)[0]) && COST[typesOf(s)[0]] !== s.cost_owner) add('cost', where, 'cost owner ' + JSON.stringify(s.cost_owner) + ' does not match its first type ' + typesOf(s)[0] + ', whose owner is ' + COST[typesOf(s)[0]]);
     if (can(s, 'skip') && !filled(s.reason)) add('skip', where, 'can be a skip but records no reason');
     if (can(s, 'user-handoff') && (!filled(s.handoff) || !filled(s.bring_back))) add('handoff', where, 'a user-handoff names what the human does (handoff) and what to bring back (bring_back)');
-    if (s.added !== undefined && s.added in ADDED && !ADDED[s.added].has(s.target)) add('added', where, 'an added ' + s.added + ' targets ' + [...ADDED[s.added]].join(' or '));
+    if (s.added in ADDED && !ADDED[s.added].has(s.target) && s.lane !== 'model') add('added', where, 'stands in for ' + [...ADDED[s.added]].join(' or ') + ' but is not an installed model-invoked skill; with no reviewer installed, the missing check stays as the skip');
+    // An added check reviews someone else's work: never output its own skill produced.
+    if (s.added in ADDED) {
+      const checked = s.added === 'sip' ? covered(steps, s) : [...g.ancestors(s)].map((id) => g.byId.get(id)).filter((a) => a.judgment_only === true);
+      const own = checked.filter((c) => c.target === s.target).map((c) => c.id);
+      if (own.length) add('added', where, 'checks ' + own.join(', ') + ', output its own skill ' + s.target + ' produced; an added check reviews another skill\'s work');
+    }
     // The closing sip edits the changed docs in its cleanup pass, so it writes; the approval covers that write and no sip follows it.
     // A closing sip that is not installed is a plain skip with no members.
-    if (s.added === 'sip' && !only(s, 'skip') && (!Array.isArray(s.members) || !s.members.length)) add('added', where, 'the closing sip lists as members the checks its own contract runs, so no call it makes is unshown');
-    if (s.added === 'sip' && !only(s, 'skip') && s.writes !== true) add('added', where, 'the closing sip writes (its cleanup pass edits the changed docs), so its writes is true and the approval covers it');
+    if (s.added === 'sip' && s.target === 'sip' && !only(s, 'skip') && (!Array.isArray(s.members) || !s.members.length)) add('added', where, 'the closing sip lists as members the checks its own contract runs, so no call it makes is unshown');
+    if (s.added === 'sip' && s.target === 'sip' && !only(s, 'skip') && s.writes !== true) add('added', where, 'the closing sip writes (its cleanup pass edits the changed docs), so its writes is true and the approval covers it');
     if (s.added !== undefined && !runs(s) && !only(s, 'skip')) add('added', where, 'an added check is run by the session, or skipped when its skill is missing');
     // A skipped step's dependents are skipped too, and their reason names the step they lost.
     // A missing added check leaves its output untasted but takes nothing from the steps after it.
@@ -253,7 +262,7 @@ export function checkPlan(plan) {
   }
   for (const stretch of stretches) {
     const writes = [...(stretch.opened && writer(stretch.opened) ? [stretch.opened] : []), ...stretch.steps.filter((s) => ['invoke-model-skill', 'session-step'].includes(typesOf(s)[0]) && writer(s))];
-    const sips = stretch.steps.filter((s) => s.target === 'sip');
+    const sips = stretch.steps.filter(closes);
     const end = stretch.steps[stretch.steps.length - 1];
     const where = end ? String(end.id) : String(stretch.opened?.id);
     if (!writes.length) {
@@ -287,9 +296,9 @@ export function checkPlan(plan) {
     const reads = g.descendants(s).filter((d) => d.added === 'outside-read');
     // A sip tastes a judgment only when it comes after it in the same stretch.
     const stretchSteps = stretches[stretchOf.get(s.id)]?.steps || [];
-    const sipped = stretchSteps.slice(stretchSteps.indexOf(s) + 1).some((d) => d.target === 'sip');
+    const sipped = stretchSteps.slice(stretchSteps.indexOf(s) + 1).some(closes);
     if (sipped && reads.length) add('outside', String(s.id), 'is tasted by its stretch\'s sip and also given an outside read; keep one');
-    else if (!sipped && reads.length !== 1) add('outside', String(s.id), 'is a judgment the run delivers with no sip to taste it, so exactly one outside read (shower, factchk or mandela) follows it');
+    else if (!sipped && reads.length !== 1) add('outside', String(s.id), 'is a judgment the run delivers with no sip to taste it, so exactly one outside read (shower, factchk, mandela or an installed reviewer in its place) follows it');
   }
   return problems;
 }
