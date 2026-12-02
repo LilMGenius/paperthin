@@ -1,6 +1,6 @@
 interface:
   display_name: "re0-git"
-  short_description: "Clean a commit message and keep history linear"
-  default_prompt: "Use $re0-git to rewrite this commit message with its dates kept."
+  short_description: "Reword, place, drop or fold commits and move their tags"
+  default_prompt: "Use $re0-git to clean up these commits and move their tags."
 policy:
   allow_implicit_invocation: false

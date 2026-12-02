@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { execFileSync, spawnSync } from 'node:child_process';
-import { mkdtempSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import { mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -9,10 +9,15 @@ import { fileURLToPath } from 'node:url';
 const here = dirname(fileURLToPath(import.meta.url));
 const scratch = mkdtempSync(join(tmpdir(), 're0-git-'));
 // The CLI reads git config like any user would, so the machine's global config (a signing key, commit.gpgsign) is shut
-// out: these repositories have no user.signingkey, and -S must be skipped with signing reported unavailable.
+// out. A repository signs with a throwaway SSH key it trusts for me@example.com, so %G? reads G for a commit the
+// rebuild signed; one made with { signed: false } has no user.signingkey, and signing must come out unavailable.
 const globalConfig = join(scratch, 'gitconfig');
 writeFileSync(globalConfig, '');
 const env = { ...process.env, GIT_CONFIG_GLOBAL: globalConfig, GIT_CONFIG_NOSYSTEM: '1' };
+const key = join(scratch, 'signing-key');
+execFileSync('ssh-keygen', ['-q', '-t', 'ed25519', '-N', '', '-C', 'me', '-f', key]);
+const allowedSigners = join(scratch, 'allowed-signers');
+writeFileSync(allowedSigners, 'me@example.com ' + readFileSync(key + '.pub', 'utf8'));
 // Every call goes through a junction to this folder, the way an installed skill links its source.
 symlinkSync(here, join(scratch, 'scripts'), process.platform === 'win32' ? 'junction' : 'dir');
 const cli = join(scratch, 'scripts', 'rebuild.mjs');
@@ -31,18 +36,24 @@ const safeJson = (text) => {
 };
 
 // A linear repository whose commits carry distinct authors, committers and odd raw dates, so a restamp shows. The committer
-// of every commit but one is the repository user, which makes the signing rule observable.
-function repository(name) {
+// of every commit but one is the repository user, which makes the signing rule observable; the user signs their own.
+function repository(name, { signed = true } = {}) {
   const dir = mkdtempSync(join(scratch, name + '-'));
-  const git = (args, extra = {}) => execFileSync('git', args, { cwd: dir, encoding: 'utf8', env: { ...env, ...extra } }).trim();
+  const git = (args, extra = {}, input) => execFileSync('git', args, { cwd: dir, encoding: 'utf8', input, env: { ...env, ...extra } }).trim();
   git(['init', '-q', '-b', 'main']);
   git(['config', 'user.email', 'me@example.com']);
   git(['config', 'user.name', 'Me']);
   git(['config', 'core.autocrlf', 'false']);
+  if (signed) {
+    git(['config', 'gpg.format', 'ssh']);
+    git(['config', 'user.signingkey', key]);
+    git(['config', 'gpg.ssh.allowedSignersFile', allowedSigners]);
+  }
   const commit = (file, text, message, { author = ['Ann', 'ann@example.com'], committer = ['Me', 'me@example.com'], ad, cd }) => {
     writeFileSync(join(dir, file), text);
     git(['add', file]);
-    git(['commit', '-q', '-m', message], { GIT_AUTHOR_NAME: author[0], GIT_AUTHOR_EMAIL: author[1], GIT_AUTHOR_DATE: '@' + ad, GIT_COMMITTER_NAME: committer[0], GIT_COMMITTER_EMAIL: committer[1], GIT_COMMITTER_DATE: '@' + cd });
+    const sign = signed && committer[1] === 'me@example.com' ? '-S' : '--no-gpg-sign';
+    git(['commit', '-q', sign, '-m', message], { GIT_AUTHOR_NAME: author[0], GIT_AUTHOR_EMAIL: author[1], GIT_AUTHOR_DATE: '@' + ad, GIT_COMMITTER_NAME: committer[0], GIT_COMMITTER_EMAIL: committer[1], GIT_COMMITTER_DATE: '@' + cd });
     return git(['rev-parse', 'HEAD']);
   };
   return { dir, git, commit };
@@ -50,8 +61,8 @@ function repository(name) {
 const lines = (git, range) => git(['log', '--reverse', '--date=raw', '--format=%an %ae %ad %cn %ce %cd', range]).split('\n');
 const diffOf = (git, sha) => git(['diff', sha + '^', sha]);
 
-function threeCommits(name) {
-  const repo = repository(name);
+function threeCommits(name, options) {
+  const repo = repository(name, options);
   const base = repo.commit('base.txt', 'base\n', 'chore: base', { ad: '1000 +0000', cd: '1000 +0000' });
   const a = repo.commit('a.txt', 'a\n', 'feat(a): add a', { ad: '2000 +0900', cd: '2600 -0130' });
   const b = repo.commit('b.txt', 'b\n', 'feat(b): add b', { author: ['Bob', 'bob@example.com'], committer: ['Bob', 'bob@example.com'], ad: '3000 +0100', cd: '3100 +0100' });
@@ -76,11 +87,27 @@ test('messages rewrites one message and keeps every tree and all six identity an
   assert.equal(git(['log', '-1', '--format=%B', map[a]]), 'feat(a): add the a file\n\n- a reader finds a.txt');
   assert.equal(git(['log', '-1', '--format=%B', map[b]]), 'feat(b): add b');
   assert.equal(git(['log', '-1', '--format=%G?', map[b]]), 'N', 'Bob committed b, so it is never signed as ours');
-  assert.match(signing, /^unavailable/);
+  assert.equal(git(['log', '-1', '--format=%G?', map[a]]), 'G', 'the user committed a, so the rebuild signs it');
+  assert.equal(signing, 'signed');
   const checked = run(['verify', '--repo', dir, '--old', c, '--new', tip]);
   assert.equal(checked.status, 0, checked.stdout + checked.stderr);
-  assert.equal(checked.json.checks.signing, 'unavailable', 'unsigned is reported as unavailable, never as a pass');
+  assert.equal(checked.json.checks.signing, 'pass');
+});
+
+test('verify fails when signing is unavailable, so the gate never passes unsigned commits of the user', () => {
+  const { dir, git, base, a, c } = threeCommits('unsigned', { signed: false });
+  const messages = mkdtempSync(join(scratch, 'msgs-'));
+  writeFileSync(join(messages, a + '.txt'), 'feat(a): add the a file\n');
+  const out = run(['messages', '--repo', dir, '--base', base, '--messages', messages]);
+  assert.equal(out.status, 0, out.stderr);
+  const { map, new: tip, signing } = out.json;
+  assert.match(signing, /^unavailable/);
+  assert.equal(git(['log', '-1', '--format=%G?', map[a]]), 'N');
+  const checked = run(['verify', '--repo', dir, '--old', c, '--new', tip]);
+  assert.equal(checked.status, 1, 'unsigned is a failure, never a pass');
+  assert.equal(checked.json.checks.signing, 'unavailable');
   assert.deepEqual(checked.json.unsigned, [map[a], map[c]]);
+  assert.match(checked.json.failures.join('\n'), /^signing: user\.signingkey is unset/m);
 });
 
 test('a merge in range is refused with exit 2 before anything is written', () => {
@@ -157,6 +184,43 @@ test('drop takes a duplicate out and later commits keep their own diffs and fiel
   const unnamed = run(['verify', '--repo', dir, '--old', c, '--new', tip]);
   assert.equal(unnamed.status, 1, 'a drop verify does not name is a failure');
   assert.equal(run(['drop', '--repo', dir, '--base', a, '--drop', a]).status, 2, 'a commit outside the range is refused');
+});
+
+test('verify --tags fails while a tag holds an old id, passes once each moved tag keeps its kind, message and tagger', () => {
+  const { dir, git, base, b, c } = threeCommits('tags');
+  const raw = (args, input) => execFileSync('git', args, { cwd: dir, encoding: 'utf8', env, input });
+  git(['tag', 'light', c]);
+  git(['tag', '-a', 'v-jo', c, '-m', 'release by jo\n\n  indented line\n'], { GIT_COMMITTER_NAME: 'Jo', GIT_COMMITTER_EMAIL: 'jo@example.com', GIT_COMMITTER_DATE: '@7000 +0530' });
+  git(['tag', '-s', 'v-me', c, '-m', 'release by me'], { GIT_COMMITTER_DATE: '@8000 +0900' });
+  git(['tag', 'dup', b]);
+  const old = Object.fromEntries(['light', 'v-jo', 'v-me'].map((name) => [name, git(['rev-parse', 'refs/tags/' + name])]));
+  const { map, new: tip } = run(['drop', '--repo', dir, '--base', base, '--drop', b]).json;
+  const verifyTags = () => run(['verify', '--repo', dir, '--old', c, '--new', tip, '--dropped', b, '--tags', ...Object.entries(old).flatMap(([name, id]) => ['--tag', name + ':' + id])]);
+  const stale = verifyTags();
+  assert.equal(stale.status, 1, 'a tag left on an old id fails');
+  for (const name of Object.keys(old)) assert.match(stale.json.failures.join('\n'), new RegExp('^tags: ' + name + ' still points at ' + c, 'm'));
+  // The moves the skill names: a lightweight tag by update-ref, another tagger's annotated tag by mktag, the user's by git tag -s.
+  git(['update-ref', 'refs/tags/light', map[c], c]);
+  const remake = (text) => raw(['mktag'], text.replace(/^object [0-9a-f]+$/m, 'object ' + map[c])).trim();
+  const joText = raw(['cat-file', 'tag', old['v-jo']]);
+  git(['update-ref', 'refs/tags/v-jo', remake(joText), old['v-jo']]);
+  const meText = raw(['cat-file', 'tag', old['v-me']]);
+  const message = join(scratch, 'v-me.txt');
+  writeFileSync(message, meText.slice(meText.indexOf('\n\n') + 2, meText.indexOf('-----BEGIN')));
+  const [name, email, date] = git(['for-each-ref', '--format=%(taggername)|%(taggeremail:trim)|@%(taggerdate:raw)', 'refs/tags/v-me']).split('|');
+  git(['tag', '-f', '-s', 'v-me', map[c], '-F', message, '--cleanup=verbatim'], { GIT_COMMITTER_NAME: name, GIT_COMMITTER_EMAIL: email, GIT_COMMITTER_DATE: date });
+  const moved = verifyTags();
+  assert.equal(moved.status, 0, moved.stdout + moved.stderr);
+  assert.equal(moved.json.checks.tags, 'pass');
+  assert.deepEqual(moved.json.left, [{ tag: 'dup', commit: b }], 'a dropped commit\'s tag stays for the human and is named');
+  assert.equal(run(['verify', '--repo', dir, '--old', c, '--new', tip, '--dropped', b]).json.checks.tags, 'not needed', 'tags are checked only once they moved');
+  git(['update-ref', 'refs/tags/v-jo', remake(joText.replace('release by jo', 'release by someone')), git(['rev-parse', 'refs/tags/v-jo'])]);
+  git(['tag', '-f', '--no-sign', 'v-me', map[c], '-F', message, '--cleanup=verbatim'], { GIT_COMMITTER_NAME: name, GIT_COMMITTER_EMAIL: email, GIT_COMMITTER_DATE: date });
+  const edited = verifyTags();
+  assert.equal(edited.status, 1);
+  assert.match(edited.json.failures.join('\n'), /^tags: v-jo .*message/m);
+  assert.match(edited.json.failures.join('\n'), /^tags: v-me .*no good signature/m, 'the user\'s own tag remade unsigned fails');
+  assert.equal(run(['verify', '--repo', dir, '--old', c, '--new', tip, '--tag', 'v-jo']).status, 2, 'a --tag without its old id is refused');
 });
 
 test('fold moves a fixup into the commit it fixes, which keeps its place and fields', () => {

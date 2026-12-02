@@ -8,7 +8,7 @@
 //        node rebuild.mjs place --repo <path> --base <commit> --late <commit> --date "<unix-seconds> <+zone>"
 //        node rebuild.mjs drop --repo <path> --base <commit> --drop <sha>...
 //        node rebuild.mjs fold --repo <path> --base <commit> --into <sha> --fold <sha>... [--messages <dir>]
-//        node rebuild.mjs verify --repo <path> --old <tip> --new <tip> [--placed <new-sha>...] [--dropped <old-sha>...] [--folded <old-sha>...]
+//        node rebuild.mjs verify --repo <path> --old <tip> --new <tip> [--placed <new-sha>...] [--dropped <old-sha>...] [--folded <old-sha>...] [--tags] [--tag <name>:<old-id>...]
 // Exit codes: 0 done or passed; 1 failed (a git call, a conflict, or a named verify failure); 2 usage or refused input.
 import { execFileSync } from 'node:child_process';
 import { existsSync, readdirSync, readFileSync, realpathSync, statSync } from 'node:fs';
@@ -16,7 +16,7 @@ import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { parseArgs } from 'node:util';
 
-const USAGE = 'usage: node rebuild.mjs messages --repo <path> --base <commit> --messages <dir>\n       node rebuild.mjs place --repo <path> --base <commit> --late <commit> --date "<unix-seconds> <+zone>"\n       node rebuild.mjs drop --repo <path> --base <commit> --drop <sha>...\n       node rebuild.mjs fold --repo <path> --base <commit> --into <sha> --fold <sha>... [--messages <dir>]\n       node rebuild.mjs verify --repo <path> --old <tip> --new <tip> [--placed <new-sha>...] [--dropped <old-sha>...] [--folded <old-sha>...]';
+const USAGE = 'usage: node rebuild.mjs messages --repo <path> --base <commit> --messages <dir>\n       node rebuild.mjs place --repo <path> --base <commit> --late <commit> --date "<unix-seconds> <+zone>"\n       node rebuild.mjs drop --repo <path> --base <commit> --drop <sha>...\n       node rebuild.mjs fold --repo <path> --base <commit> --into <sha> --fold <sha>... [--messages <dir>]\n       node rebuild.mjs verify --repo <path> --old <tip> --new <tip> [--placed <new-sha>...] [--dropped <old-sha>...] [--folded <old-sha>...] [--tags] [--tag <name>:<old-id>...]';
 
 export class Refusal extends Error {}
 export class Failure extends Error {}
@@ -206,9 +206,9 @@ export function fold(git, { base, into, fold: revs, messages: dir }) {
 
 const identity = (commit) => FIELDS.map((field) => commit[field]).join(' ');
 
-export function verify(git, { old, new: next, placed = [], dropped = [], folded = [] }) {
+export function verify(git, { old, new: tip, placed = [], dropped = [], folded = [], tags = false, tag = [] }) {
   const oldSha = resolve(git, old, '--old');
-  const newSha = resolve(git, next, '--new');
+  const newSha = resolve(git, tip, '--new');
   const base = git(['merge-base', oldSha, newSha]);
   const range = (tip) => git(['rev-list', '--reverse', base + '..' + tip]).split('\n').filter(Boolean).map((sha) => readCommit(git, sha));
   const before = range(oldSha);
@@ -242,11 +242,11 @@ export function verify(git, { old, new: next, placed = [], dropped = [], folded 
 
   // A placed commit either moved within the old range (its twin there has the same author and message) or was not in it;
   // only one that was not in it may change the tip's tree, and by exactly its own diff.
-  const twins = new Set();
+  const twins = new Map();
   const added = [];
   for (const commit of placedCommits) {
     const twin = before.find((candidate) => !twins.has(candidate.sha) && candidate.an === commit.an && candidate.ae === commit.ae && candidate.message === commit.message);
-    if (twin) twins.add(twin.sha);
+    if (twin) twins.set(twin.sha, commit.sha);
     else added.push(commit);
   }
   let expected = readCommit(git, oldSha).tree;
@@ -283,7 +283,87 @@ export function verify(git, { old, new: next, placed = [], dropped = [], folded 
   const unsigned = own.filter((commit) => git(['log', '-1', '--format=%G?', commit.sha]) !== 'G').map((commit) => commit.sha);
   checks.signing = !own.length ? 'not needed' : !unsigned.length ? 'pass' : key ? 'fail' : 'unavailable';
   if (checks.signing === 'fail') failures.push('signing: commits ' + user + ' committed are not signed G: ' + unsigned.join(', '));
-  return { ok: failures.length === 0, base, old: oldSha, new: newSha, checks, failures, ...(checks.signing === 'unavailable' ? { unsigned } : {}) };
+  if (checks.signing === 'unavailable') failures.push('signing: user.signingkey is unset, so commits ' + user + ' committed are unsigned: ' + unsigned.join(', '));
+
+  // Old range to new range, one kept commit to the next in order and each moved placed commit to its twin, for the tags.
+  const next = new Map(twins);
+  oldKept.forEach((commit, i) => newKept[i] && next.set(commit.sha, newKept[i].sha));
+  const { left, problems } = tags || tag.length ? checkTags(git, { user, key, tag, before, next, gone: new Set([...droppedShas, ...foldedShas]) }) : { problems: [] };
+  checks.tags = left ? (problems.length ? 'fail' : 'pass') : 'not needed';
+  failures.push(...problems);
+  return { ok: failures.length === 0, base, old: oldSha, new: newSha, checks, failures, ...(checks.signing === 'unavailable' ? { unsigned } : {}), ...(left ? { left } : {}) };
+}
+
+// A tag object as header lines and message, any signature block after the message set aside.
+function readTag(git, id) {
+  const text = git(['cat-file', 'tag', id], { raw: true });
+  const split = text.indexOf('\n\n');
+  const header = (split < 0 ? text : text.slice(0, split)).split('\n').filter(Boolean);
+  const rest = split < 0 ? '' : text.slice(split + 2);
+  const signature = /^-----BEGIN [A-Z ]+-----$/m.exec(rest);
+  return { header, message: signature ? rest.slice(0, signature.index) : rest, signed: Boolean(signature) };
+}
+
+// Run once the tags moved. No tag may still name an old id that has a new one; a tag on a dropped or folded commit has no
+// new id to follow and is listed under left for the human. Each --tag <name>:<old-id> is a tag as it stood before the
+// move: it keeps its kind, resolves to its commit's new id, and an annotated one keeps every header line but its object
+// and its message byte for byte, signed where the repository user is its tagger and unsigned elsewhere.
+function checkTags(git, { user, key, tag, before, next, gone }) {
+  const left = [];
+  const problems = [];
+  const inOld = new Set(before.map((commit) => commit.sha));
+  for (const line of git(['for-each-ref', '--format=%(refname:strip=2)%00%(objectname)%00%(*objectname)', 'refs/tags']).split('\n').filter(Boolean)) {
+    const [name, id, peeled] = line.split('\0');
+    const commit = peeled || id;
+    if (gone.has(commit)) left.push({ tag: name, commit });
+    else if (inOld.has(commit)) problems.push('tags: ' + name + ' still points at ' + commit + ', whose new id is ' + next.get(commit));
+  }
+  for (const entry of tag) {
+    const at = entry.indexOf(':');
+    if (at < 1) throw new Refusal('--tag takes <name>:<old-id>, not ' + entry);
+    const name = entry.slice(0, at);
+    let old;
+    let now;
+    try {
+      old = git(['rev-parse', '--verify', '--quiet', entry.slice(at + 1) + '^{object}']);
+    } catch (error) {
+      if (error instanceof CommandError) throw new Refusal('--tag ' + entry + ' names no object');
+      throw error;
+    }
+    try {
+      now = git(['rev-parse', '--verify', '--quiet', 'refs/tags/' + name]);
+    } catch (error) {
+      if (!(error instanceof CommandError)) throw error;
+      problems.push('tags: ' + name + ' no longer exists');
+      continue;
+    }
+    const kind = git(['cat-file', '-t', old]);
+    if (git(['cat-file', '-t', now]) !== kind) {
+      problems.push('tags: ' + name + ' was a ' + (kind === 'tag' ? 'annotated' : 'lightweight') + ' tag and is not any more');
+      continue;
+    }
+    const oldCommit = git(['rev-parse', old + '^{commit}']);
+    const expected = inOld.has(oldCommit) ? next.get(oldCommit) : oldCommit;
+    const commit = git(['rev-parse', now + '^{commit}']);
+    if (expected && commit !== expected) problems.push('tags: ' + name + ' resolves to ' + commit + ' where its commit\'s new id is ' + expected);
+    if (kind !== 'tag') continue;
+    const was = readTag(git, old);
+    const is = readTag(git, now);
+    const rest = (header) => header.filter((field) => !field.startsWith('object ')).join('\n');
+    if (rest(was.header) !== rest(is.header)) problems.push('tags: ' + name + ' changed a header line other than its object');
+    if (was.message !== is.message) problems.push('tags: ' + name + ' changed its message');
+    const ours = Boolean(user) && /<([^>]*)>/.exec(is.header.find((field) => field.startsWith('tagger ')) ?? '')?.[1] === user;
+    if (ours && !key) problems.push('tags: ' + name + ' is tagged by ' + user + ' and user.signingkey is unset, so it cannot be signed');
+    else if (ours) {
+      try {
+        git(['verify-tag', now]);
+      } catch (error) {
+        if (!(error instanceof CommandError)) throw error;
+        problems.push('tags: ' + name + ' is tagged by ' + user + ' and carries no good signature');
+      }
+    } else if (is.signed) problems.push('tags: ' + name + ' is someone else\'s and carries a signature, which would claim it');
+  }
+  return { left, problems };
 }
 
 export function main(argv) {
@@ -293,7 +373,7 @@ export function main(argv) {
     ({ values, positionals: [command] } = parseArgs({ args: argv, allowPositionals: true, options: {
       repo: { type: 'string' }, base: { type: 'string' }, messages: { type: 'string' }, late: { type: 'string' }, date: { type: 'string' },
       old: { type: 'string' }, new: { type: 'string' }, placed: { type: 'string', multiple: true }, drop: { type: 'string', multiple: true }, dropped: { type: 'string', multiple: true },
-      into: { type: 'string' }, fold: { type: 'string', multiple: true }, folded: { type: 'string', multiple: true }, help: { type: 'boolean' },
+      into: { type: 'string' }, fold: { type: 'string', multiple: true }, folded: { type: 'string', multiple: true }, tags: { type: 'boolean' }, tag: { type: 'string', multiple: true }, help: { type: 'boolean' },
     } }));
     if (values.help) {
       console.log(USAGE);
