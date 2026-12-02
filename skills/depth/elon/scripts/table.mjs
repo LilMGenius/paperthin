@@ -14,6 +14,8 @@ export const VERDICTS = ['keep', 'mandated', 'remove', 'defer', 'simplify', 'acc
 const COMBINABLE = ['simplify', 'accelerate', 'automate'];
 const HOLDS = ['yes', 'no', 'unknown'];
 const DATE = /\b\d{4}-\d{2}-\d{2}\b/;
+// The form ladder, lightest first; a checklist is a table and a skill is a tool.
+const RUNG = /\b(sentence|table|checklist|script|tool|skill)s?\b/i;
 
 export class InputError extends Error {}
 
@@ -70,6 +72,7 @@ export function checkRow(row) {
   }
   need('Reason', verdict === 'ask' ? 'write the question for the owner' : '');
   if (verdict === 'defer' && row.Reason && !DATE.test(row.Reason)) problems.push('a deferral names its resume or stop condition with a date (YYYY-MM-DD) in Reason');
+  if (verdicts.includes('automate') && row.Reason && !RUNG.test(row.Reason)) problems.push('an automation names its rung in Reason: sentence, table, script or tool');
   return problems;
 }
 
