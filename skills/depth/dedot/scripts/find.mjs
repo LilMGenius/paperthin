@@ -1,9 +1,10 @@
 #!/usr/bin/env node
 // List every U+00B7 middle dot in the named files or folders, each with its line, its 1-based UTF-16 column and a kind label.
 // Nothing is hidden: dots in contexts the skill protects mechanically are listed and counted with their label, so the in-scope total is exact.
-// Kinds: review (read and judge), code (fenced or inline), url, quote (inside paired double quotes or 「」『』), digits (between two digits),
-// formula (in a token holding sub- or superscript digits), catalan (l·l), bullet (a dot used as a list marker).
+// Kinds: review (read and judge), code (fenced or inline), url, quote (inside paired double or single quotes, curly or straight, or 「」『』),
+// digits (between two digits), formula (in a token holding sub- or superscript digits), catalan (l·l), bullet (the first mark on its line).
 // Look-alikes (U+318D, U+2027, U+0387 and others) are reported apart and never counted. --lines keeps only those lines in scope.
+// A file that is not valid UTF-8 is named and not scanned.
 // Usage: node find.mjs <paths...> [--lines A-B[,C-D]] [--json]
 // Exit codes: 0 after a scan, 2 on a usage error or a missing path.
 import { existsSync, readFileSync, readdirSync, realpathSync, statSync } from 'node:fs';
@@ -17,6 +18,9 @@ export class InputError extends Error {}
 
 const SKIP_DIRS = new Set(['.git', 'node_modules']);
 const DOT = '\u00B7';
+// A file in a legacy encoding (CP949, EUC-KR) would decode with its dots lost, so invalid UTF-8 is refused, never read as empty.
+// The decoder drops a leading byte-order mark.
+const UTF8 = new TextDecoder('utf-8', { fatal: true });
 export const LOOKALIKES = {
   0x318d: 'HANGUL LETTER ARAEA',
   0x2027: 'HYPHENATION POINT',
@@ -34,7 +38,7 @@ const FENCE = /^\s*(\x60{3,}|~{3,})/;
 const RANGES = [
   ['code', /(\x60+)(?:(?!\1).)+?\1/g],
   ['url', /\b(?:[a-z][a-z0-9+.-]*:\/\/|www\.)\S+/gi],
-  ['quote', /"[^"]*"|\u201C[^\u201D]*\u201D|\u300C[^\u300D]*\u300D|\u300E[^\u300F]*\u300F/g],
+  ['quote', /"[^"]*"|\u201C[^\u201D]*\u201D|\u2018[^\u2019]*\u2019|(?<![\p{Script=Latin}\p{N}])'[^']*'(?!\p{Script=Latin})|\u300C[^\u300D]*\u300D|\u300E[^\u300F]*\u300F/gu],
 ];
 const DIGIT = /\p{Nd}/u;
 const SCRIPT_DIGIT = /[\u2070-\u209F\u00B2\u00B3\u00B9]/;
@@ -56,7 +60,7 @@ function kindAt(line, i, ranges) {
   if (before && after && DIGIT.test(before) && DIGIT.test(after)) return 'digits';
   if (SCRIPT_DIGIT.test(tokenAround(line, i))) return 'formula';
   if (isEll(before) && isEll(after)) return 'catalan';
-  if (line.slice(0, i).trim() === '' && (after === undefined || /\s/.test(after))) return 'bullet';
+  if (line.slice(0, i).trim() === '') return 'bullet';
   return 'review';
 }
 
@@ -119,7 +123,7 @@ function walk(dir, files) {
 
 export function find(paths, lines = null) {
   const inRange = (n) => lines === null || lines.some(([s, e]) => n >= s && n <= e);
-  const result = { scanned: 0, skippedBinary: 0, dots: [], outside: [], lookalikes: [] };
+  const result = { scanned: 0, skippedBinary: 0, notUtf8: [], dots: [], outside: [], lookalikes: [] };
   for (const raw of paths) {
     const arg = resolve(raw);
     if (!existsSync(arg)) throw new InputError('no such path: ' + raw);
@@ -132,9 +136,16 @@ export function find(paths, lines = null) {
         result.skippedBinary++;
         continue;
       }
-      result.scanned++;
       const name = display(file);
-      const { dots, lookalikes } = scanText(buffer.toString('utf8').replace(/^\uFEFF/, ''));
+      let text;
+      try {
+        text = UTF8.decode(buffer);
+      } catch {
+        result.notUtf8.push(name);
+        continue;
+      }
+      result.scanned++;
+      const { dots, lookalikes } = scanText(text);
       for (const d of dots) (inRange(d.line) ? result.dots : result.outside).push({ file: name, ...d });
       for (const l of lookalikes) if (inRange(l.line)) result.lookalikes.push({ file: name, ...l });
     }
@@ -157,6 +168,7 @@ export function format(result) {
     const list = result.lookalikes.map((l) => l.codepoint + ' ' + l.name + ' at ' + l.file + ':' + l.line + ':' + l.column).join('; ');
     out.push('look-alikes, not U+00B7 and not counted: ' + list);
   }
+  if (result.notUtf8.length) out.push('not UTF-8, not scanned: ' + result.notUtf8.join(', '));
   if (result.skippedBinary) out.push('binary files skipped: ' + result.skippedBinary);
   return out.join('\n');
 }
