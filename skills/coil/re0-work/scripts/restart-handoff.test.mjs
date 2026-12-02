@@ -200,6 +200,68 @@ test('a prepared tree without the ignore rules stops the handoff before a left s
   const ran = spawnSync('sh', [script], { encoding: 'utf8' });
   assert.notEqual(ran.status, 0);
   assert.equal(git(f.remote, 'rev-parse', 'main'), f.oldTip);
+  assert.equal(readFileSync(join(f.repo, 'notes', 'cycle', 'ROUNDS.md'), 'utf8'), 'round 1 failed\n', 'carried ledgers are back in the checkout when the guard stops the block');
+  assert.equal(readFileSync(join(f.repo, 'TODO.local.md'), 'utf8'), '- open item\n');
+});
+
+test('a carried file edited after the snapshot stops the block before anything is committed, and keeps the edit', { skip: !hasSh && 'sh is not available' }, () => {
+  const f = fixture({ stores: true });
+  const run = cli('--repo', f.repo, '--prepared', f.prepared, '--snapshot', join(f.root, 'snap'),
+    '--ledger', 'notes', '--ledger', 'TODO.local.md', '--leave', 'node_modules=installed dependencies');
+  assert.equal(run.status, 0, run.stderr);
+  writeFileSync(join(f.repo, 'notes', 'cycle', 'ROUNDS.md'), 'round 1 failed\nround 2 planned\n');
+  const script = join(f.root, 'handoff.sh');
+  writeFileSync(script, run.stdout);
+  const ran = spawnSync('sh', [script], { encoding: 'utf8' });
+  assert.notEqual(ran.status, 0);
+  assert.match(ran.stderr, /changed since the snapshot: notes\/cycle\/ROUNDS\.md/);
+  assert.equal(readFileSync(join(f.repo, 'notes', 'cycle', 'ROUNDS.md'), 'utf8'), 'round 1 failed\nround 2 planned\n');
+  assert.equal(git(f.repo, 'branch', '--show-current'), 'main');
+  assert.equal(git(f.remote, 'branch', '--list', ARCHIVE), '');
+});
+
+test('a prepared branch takes main and the carried ledgers come back to the checkout', { skip: !hasSh && 'sh is not available' }, () => {
+  const f = fixture({ stores: true });
+  git(f.repo, 'switch', '--orphan', 'v0');
+  writeFileSync(join(f.repo, '.gitignore'), 'notes/\nnode_modules/\n*.local.md\n');
+  writeFileSync(join(f.repo, 'fresh.txt'), 'restarted\n');
+  git(f.repo, 'add', '.gitignore', 'fresh.txt');
+  git(f.repo, 'commit', '-m', 'v0');
+  const preparedTip = git(f.repo, 'rev-parse', 'HEAD');
+  git(f.repo, 'switch', 'main');
+  const run = cli('--repo', f.repo, '--prepared-branch', 'v0', '--snapshot', join(f.root, 'snap'),
+    '--ledger', 'notes', '--ledger', 'TODO.local.md', '--leave', 'node_modules=installed dependencies');
+  assert.equal(run.status, 0, run.stderr);
+  const script = join(f.root, 'handoff.sh');
+  writeFileSync(script, run.stdout);
+  const ran = spawnSync('sh', [script], { encoding: 'utf8' });
+  assert.equal(ran.status, 0, ran.stderr + ran.stdout);
+  assert.equal(git(f.remote, 'rev-parse', 'main'), preparedTip);
+  assert.equal(readFileSync(join(f.repo, 'notes', 'cycle', 'ROUNDS.md'), 'utf8'), 'round 1 failed\n');
+  assert.equal(readFileSync(join(f.repo, 'TODO.local.md'), 'utf8'), '- open item\n');
+});
+
+test('a checkout with no local main is refused with exit 2 naming the missing branch', () => {
+  const f = fixture();
+  git(f.repo, 'branch', '-m', 'main', 'trunk');
+  const run = cli('--repo', f.repo, '--prepared', f.prepared, '--snapshot-only');
+  assert.equal(run.status, 2);
+  assert.match(run.stderr, /FAIL: .*no local branch main/);
+  assert.equal(run.stdout, '');
+});
+
+test('a snapshot directory that already holds files is refused with exit 2 and left as it was', () => {
+  const f = fixture({ stores: true });
+  const snap = join(f.root, 'snap');
+  mkdirSync(snap);
+  writeFileSync(join(snap, 'stale.md'), 'earlier run\n');
+  const run = cli('--repo', f.repo, '--prepared', f.prepared, '--snapshot-only', '--snapshot', snap,
+    '--ledger', 'notes', '--ledger', 'TODO.local.md', '--leave', 'node_modules=installed dependencies');
+  assert.equal(run.status, 2, run.stderr);
+  assert.match(run.stderr, /FAIL: Snapshot path is already in use/);
+  assert.equal(run.stdout, '');
+  assert.equal(readFileSync(join(snap, 'stale.md'), 'utf8'), 'earlier run\n');
+  assert.equal(existsSync(join(snap, 'RESTART-INVENTORY.md')), false);
 });
 
 test('missing --repo or both prepared forms is a usage error and exits 1', () => {
