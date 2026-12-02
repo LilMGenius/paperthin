@@ -76,7 +76,6 @@ Choisissez **une seule voie par agent** ; en installer deux charge chaque skill 
 | 😈 **[hate](../../skills/depth/hate/SKILL.md)** | Joue le critique sans pitié : l'objection unique qui pourrait couler votre plan, et le test le moins cher pour trancher | utilisateur | |
 | 🧠 **[macrothink](../../skills/depth/macrothink/SKILL.md)** | Pose la question, débarrassée de votre cadrage, à plusieurs regards neufs et montre d'abord où ils divergent | utilisateur | ✔ |
 | 🔀 **[crossthink](../../skills/depth/crossthink/SKILL.md)** | Quand toutes les options se ressemblent, emprunte des idées qui marchent à au moins cinq domaines éloignés et ne garde que les nouvelles | modèle | ✔ |
-| ⚖️ **[re0-decide](../../skills/depth/re0-decide/SKILL.md)** | Transforme les pièces d'une décision en liste de contrôle dont le verdict découle de vos propres réponses ; il ne choisit jamais à votre place | utilisateur | ✔ |
 | 🧐 **[whychk](../../skills/depth/whychk/SKILL.md)** | Interroge une décision que vous venez de prendre jusqu'à ce que vous sachiez l'expliquer, ou montre la faille du raisonnement | utilisateur | ✔ |
 | 🛣️ **[autobahn](../../skills/depth/autobahn/SKILL.md)** | Met d'abord de côté les parties risquées d'une tâche, avec des solutions plus sûres, mène le reste à pleine vitesse et note ce qui a été écarté | modèle | |
 | 🥄 **[sip](../../skills/depth/sip/SKILL.md)** | Juste après un changement, avant de le déclarer fini, passe votre résultat aux vérifications propres à paperthin | modèle | |

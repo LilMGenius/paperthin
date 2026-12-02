@@ -73,7 +73,6 @@ Pick **one route per agent**; installing two loads every skill twice.
 | 😈 **[hate](./skills/depth/hate/SKILL.md)** | Plays the hostile critic: the one objection that could sink your plan, and the cheapest test to settle it | user | |
 | 🧠 **[macrothink](./skills/depth/macrothink/SKILL.md)** | Asks several fresh minds the question without your framing and shows first where they disagree | user | ✔ |
 | 🔀 **[crossthink](./skills/depth/crossthink/SKILL.md)** | When every option looks alike, borrows working ideas from five or more unrelated fields and keeps only the new ones | model | ✔ |
-| ⚖️ **[re0-decide](./skills/depth/re0-decide/SKILL.md)** | Turns the material behind a decision into a checklist whose verdict comes from your own answers; it never picks for you | user | ✔ |
 | 🧐 **[whychk](./skills/depth/whychk/SKILL.md)** | Questions a decision you just made until you can explain it, or shows where the reasoning has a hole | user | ✔ |
 | 🛣️ **[autobahn](./skills/depth/autobahn/SKILL.md)** | Sets the risky parts of a task aside first with safer alternatives, runs the rest at full speed, and logs what was left out | model | |
 | 🥄 **[sip](./skills/depth/sip/SKILL.md)** | Right after any change, before you call it done, runs paperthin's own checks on your output | model | |

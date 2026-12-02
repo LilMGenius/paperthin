@@ -76,7 +76,6 @@ Wähle **einen Weg pro Agent**; wer zwei installiert, lädt jeden Skill doppelt.
 | 😈 **[hate](../../skills/depth/hate/SKILL.md)** | Spielt den gnadenlosen Kritiker: der eine Einwand, der deinen Plan versenken könnte, und der billigste Test, der ihn klärt | Nutzer | |
 | 🧠 **[macrothink](../../skills/depth/macrothink/SKILL.md)** | Stellt die Frage ohne deine Rahmung mehreren frischen Blicken und zeigt zuerst, wo sie sich widersprechen | Nutzer | ✔ |
 | 🔀 **[crossthink](../../skills/depth/crossthink/SKILL.md)** | Wenn alle Optionen gleich aussehen, borgt er bewährte Ideen aus fünf oder mehr fernen Fachgebieten und behält nur die neuen | Modell | ✔ |
-| ⚖️ **[re0-decide](../../skills/depth/re0-decide/SKILL.md)** | Macht aus den Unterlagen einer Entscheidung eine Checkliste, deren Urteil aus deinen eigenen Antworten folgt; die Wahl trifft er nie für dich | Nutzer | ✔ |
 | 🧐 **[whychk](../../skills/depth/whychk/SKILL.md)** | Hakt bei einer eben getroffenen Entscheidung nach, bis du sie erklären kannst, oder zeigt die Lücke im Gedankengang | Nutzer | ✔ |
 | 🛣️ **[autobahn](../../skills/depth/autobahn/SKILL.md)** | Legt riskante Teile einer Aufgabe samt sichereren Alternativen zuerst beiseite, erledigt den Rest mit voller Kraft und hält fest, was wegfiel | Modell | |
 | 🥄 **[sip](../../skills/depth/sip/SKILL.md)** | Lässt direkt nach jeder Änderung, bevor du sie für fertig erklärst, die eigenen Prüfungen von paperthin über dein Ergebnis laufen | Modell | |

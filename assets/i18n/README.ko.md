@@ -76,7 +76,6 @@
 | 😈 **[hate](../../skills/depth/hate/SKILL.md)** | 일부러 가혹한 비평가가 되어, 계획을 무너뜨릴 수 있는 반론 하나와 그것을 가장 싸게 확인할 방법을 내놓습니다 | 사용자 | |
 | 🧠 **[macrothink](../../skills/depth/macrothink/SKILL.md)** | 내 관점을 걷어 낸 질문을 여러 새로운 시각에게 던지고, 의견이 갈리는 지점부터 보여 줍니다 | 사용자 | ✔ |
 | 🔀 **[crossthink](../../skills/depth/crossthink/SKILL.md)** | 선택지가 모두 비슷해 보일 때 서로 무관한 분야 다섯 곳 이상에서 통하는 방법을 빌려 와 새로운 것만 남깁니다 | 모델 | ✔ |
-| ⚖️ **[re0-decide](../../skills/depth/re0-decide/SKILL.md)** | 결정에 쓰일 자료를 점검표로 바꾸고, 판정은 내 답으로 나오게 합니다. 대신 골라 주지는 않습니다 | 사용자 | ✔ |
 | 🧐 **[whychk](../../skills/depth/whychk/SKILL.md)** | 방금 내린 결정을 내가 설명할 수 있을 때까지 캐묻고, 안 되면 논리의 빈틈을 짚어 줍니다 | 사용자 | ✔ |
 | 🛣️ **[autobahn](../../skills/depth/autobahn/SKILL.md)** | 작업의 위험한 부분은 더 안전한 대안과 함께 먼저 떼어 두고, 나머지는 전속력으로 진행한 뒤 뺀 것을 기록합니다 | 모델 | |
 | 🥄 **[sip](../../skills/depth/sip/SKILL.md)** | 무언가를 바꾼 직후, 끝났다고 하기 전에 paperthin의 검사를 내 결과물에 돌립니다 | 모델 | |
