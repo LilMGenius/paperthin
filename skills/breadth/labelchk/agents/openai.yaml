@@ -1,0 +1,4 @@
+interface:
+  display_name: "labelchk"
+  short_description: "Judge an item's labels by the place's vocabulary"
+  default_prompt: "Use $labelchk to judge which labels this item should carry there."

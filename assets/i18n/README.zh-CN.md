@@ -97,6 +97,7 @@
 | 🔗 **[ssotize-local](../../skills/breadth/ssotize-local/SKILL.md)** | 把重复的文件或文件夹合并成一份真实副本，其余用链接指向它，并验证好还原的办法 | 模型 | |
 | 📖 **[re0-readme](../../skills/breadth/re0-readme/SKILL.md)** | 梳理 README 和 AGENTS.md，让每一行都待在需要它的读者所读的文件里 | 模型 | |
 | 📥 **[re0-import](../../skills/breadth/re0-import/SKILL.md)** | 把交来的资料按现有知识库自己的规则放进合适的页面，并报告找不到位置的部分 | 用户 | |
+| 🏷️ **[labelchk](../../skills/breadth/labelchk/SKILL.md)** | 从该处已在使用的词里，为议题、项目或帖子挑选合适的标签和关键词并给出建议，自己不动手添加 | 模型 | ✔ |
 | 🆙 **[re0-upgrade](../../skills/breadth/re0-upgrade/SKILL.md)** | 确认一次就把安装更新到当前完整目录：清理改了名的技能，加上新的 | 用户 | |
 
 ### `coil/`

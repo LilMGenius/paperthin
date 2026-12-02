@@ -97,6 +97,7 @@ Escolha **uma rota por agent**; instalar duas carrega cada skill duas vezes.
 | 🔗 **[ssotize-local](../../skills/breadth/ssotize-local/SKILL.md)** | Junta arquivos ou pastas duplicados numa só cópia real à qual os outros se ligam, com um caminho de volta testado | model | |
 | 📖 **[re0-readme](../../skills/breadth/re0-readme/SKILL.md)** | Separa as linhas de um README e do seu AGENTS.md para que cada uma fique no arquivo do leitor que precisa dela | model | |
 | 📥 **[re0-import](../../skills/breadth/re0-import/SKILL.md)** | Coloca o material recebido na página certa de uma base de conhecimento existente, pelas regras dessa base, e avisa o que ficou sem lugar | user | |
+| 🏷️ **[labelchk](../../skills/breadth/labelchk/SKILL.md)** | Sugere quais etiquetas, tags ou palavras-chave combinam com uma issue, um projeto ou uma publicação, usando as palavras que aquele lugar já usa, sem aplicar nenhuma | model | ✔ |
 | 🆙 **[re0-upgrade](../../skills/breadth/re0-upgrade/SKILL.md)** | Leva sua instalação ao catálogo completo atual num só passo confirmado: aposenta skills renomeadas e adiciona as novas | user | |
 
 ### `coil/`
