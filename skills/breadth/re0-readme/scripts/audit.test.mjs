@@ -69,6 +69,22 @@ test('AGENTS.md carrying an image, a badge or a pitch fails in every kind', () =
   for (const kind of ['app', 'cli', 'library', 'skills']) assert.deepEqual(ids(audit(root, { kind }).agents), ['A1:1', 'A2:2', 'A3:3']);
 });
 
+test('an agent guide past the bytes a host loads fails at the first line cut, and past 200 lines warns', () => {
+  const guide = (count, line = 'x'.repeat(199)) => Array.from({ length: count }, () => line).join('\n') + '\n';
+  const check = (body, kind = 'skills') => audit(repo({ 'README.md': 'A tool.\n', 'AGENTS.md': body }), { kind });
+  assert.deepEqual(ids(check(guide(163)).agents), []);
+  const cut = check(guide(164));
+  assert.deepEqual(ids(cut.agents), ['A5:164']);
+  assert.equal(cut.ok, false);
+  assert.match(cut.agents.hits[0].text, /^32800 bytes, 32 past; a host stops reading at "x+"$/);
+  assert.deepEqual(ids(check(guide(164, 'x'.repeat(198)).replace(/\n/g, '\r\n')).agents), ['A5:164'], 'a CRLF guide is cut on the same line');
+  assert.deepEqual(ids(check(guide(1, '가'.repeat(11000))).agents), ['A5:1'], 'the cap counts UTF-8 bytes, not characters');
+  const long = check(guide(201, '- a rule'));
+  assert.deepEqual(ids(long.agents), ['A6:201']);
+  assert.equal(long.ok, true);
+  assert.equal(audit(long.root, { kind: 'skills', strict: true }).ok, false);
+});
+
 test('manifests answer to the repository name, its own addresses, and the skill folders they ship', () => {
   const root = repo({
     'AGENTS.md': '# Agents\n',
