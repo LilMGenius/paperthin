@@ -1,5 +1,6 @@
 #!/usr/bin/env node
-// List candidates for a test double, a swallowed failure or a placeholder standing on a real code path, outside the test paths.
+// List candidates for a test double, a swallowed failure, a placeholder or a development default standing on a real code
+// path, outside the test paths.
 // A candidate is a lead for a reader, never a verdict: the skill decides whether it reaches the real path and what it is.
 // Usage: node scan.mjs <paths...> [--test-glob <glob>]... [--json]
 // Exit codes: 0 no candidate; 3 one or more candidates; 2 usage or an unreadable input.
@@ -9,7 +10,7 @@ import { fileURLToPath } from 'node:url';
 import { parseArgs } from 'node:util';
 
 const USAGE = 'usage: node scan.mjs <paths...> [--test-glob <glob>]... [--json]';
-export const KINDS = Object.freeze(['mock-import', 'double-name', 'not-implemented', 'swallow', 'placeholder-return']);
+export const KINDS = Object.freeze(['mock-import', 'double-name', 'not-implemented', 'swallow', 'placeholder-return', 'dev-default']);
 
 export class InputError extends Error {}
 
@@ -51,6 +52,25 @@ const JS_RETURN = new RegExp('(?:^|[\\s;{])return(?:\\s+' + JS_DEFAULT + ')?\\s*
 const JS_ARROW_VALUE = new RegExp('^' + JS_DEFAULT + '\\s*\\)');
 const PY_RETURN = /^\s*return(?:\s+(?:None|True|False|\[\s*\]|\{\s*\}|\(\s*\)|''|""|-?[01]|set\(\)|dict\(\)|list\(\)|\w*(?:default|fallback|empty)\w*))?\s*(?:#.*)?$/i;
 
+// A setting read from the environment, the match ending just after its name.
+const ENV_READS = [
+  /\b(?:process\.env|import\.meta\.env|Bun\.env)\.([A-Za-z_]\w*)/g,
+  /\b(?:process\.env|import\.meta\.env|Bun\.env)\[\s*['"`](\w+)['"`]\s*\]/g,
+  /(?:\bgetenv(?:\(\)\.getOrDefault)?|\benviron\.get|\benviron\.setdefault|\bENV\.fetch|\bDeno\.env\.get|\benv::var|(?<![\w.$])env)\(\s*['"](\w+)['"]/g,
+  /\bENV\[\s*['"](\w+)['"]\s*\]/g,
+];
+// The string a read falls back to when its variable is unset: after ||, ??, ?:, or, a default argument or unwrap_or.
+const ENV_FALLBACK = /^\s*\)?\s*(?:\|\||\?\?|\?:|\bor\b|,\s*(?:default\s*=\s*)?|\.unwrap_or(?:_else)?\(\s*(?:\|_\|\s*)?)\s*(['"`])((?:\\.|(?!\1)[^\\])*)\1/;
+const SECRET_NAME = /(?:^|_)(?:SECRET|PASSWORD|PASSWD|PASS|TOKEN|KEY|APIKEY|SALT|CREDENTIALS?|PRIVATE)(?:_|$)/i;
+const DEV_VALUE = /(?:^|[^\w.-])(?:localhost|127\.0\.0\.1|0\.0\.0\.0|::1)(?![\w.-])|\.(?:local|localhost|test|example|invalid)(?![\w.-])|\bexample\.(?:com|org|net)\b|(?:^|[^a-z0-9])(?:change[-_ ]?me|changeit|secret|password|passwd|dev|development|test(?:ing)?|dummy|insecure|placeholder|sample|fake|mock|todo|x{3,}|admin|letmein)(?![a-z0-9])|^[prs]k_test_/i;
+
+// A development default: a setting that falls back to a local address or a sample value when its variable is unset, or to
+// any value when it names a secret.
+const devFallback = (line) => ENV_READS.some((re) => [...line.matchAll(re)].some((m) => {
+  const fallback = line.slice(m.index + m[0].length).match(ENV_FALLBACK);
+  return fallback !== null && (DEV_VALUE.test(fallback[2]) || (SECRET_NAME.test(m[1]) && fallback[2] !== ''));
+}));
+
 const LINE_RULES = [
   ['mock-import', /\bunittest\.mock\b|^\s*from\s+unittest\s+import\s+.*\bmock\b|^\s*(?:import|from)\s+mock\b/],
   ['mock-import', /\b(?:jest|vi)\.(?:mock|doMock)\s*\(/],
@@ -60,6 +80,10 @@ const LINE_RULES = [
   ['double-name', /\b(?:class|interface|struct|type|function|def|const|let|var|fn|enum|record|object|func\s+(?:\([^)]*\)\s*)?)\s*\*?\s*(?:(?:Fake|Stub|Mock|Dummy)(?![a-z])|(?:fake|stub|mock|dummy)_)\w*/],
   ['not-implemented', /\braise\s+NotImplementedError\b|\b(?:throw|panic)\b.*\bnot\s+implemented\b|\b(?:todo|unimplemented)!\s*\(/i],
   ['placeholder-return', /\breturn\b.*\b(?:TODO|FIXME|placeholder)\b/i],
+  // Debug mode switched on, or a certificate check switched off, in the code itself.
+  ['dev-default', /^\s*(?:export\s+)?(?:(?:const|let|var)\s+)?DEBUG\s*=\s*[Tt]rue\b|[(,]\s*debug\s*=\s*True\b/],
+  ['dev-default', /\brejectUnauthorized\s*:\s*false\b|\bNODE_TLS_REJECT_UNAUTHORIZED\b['"\]]*\s*=\s*['"]?0|\bInsecureSkipVerify\s*:\s*true\b|\bverify\s*=\s*False\b|\bssl\._create_unverified_context\b|\bCERT_NONE\b/],
+  ['dev-default', { test: devFallback }],
 ];
 
 function lineOf(starts, index) {
