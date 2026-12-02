@@ -68,7 +68,7 @@
 | 🎨 **[re0-style](../../skills/depth/re0-style/SKILL.md)** | 把代码改成符合项目自己的风格；项目本身有两种写法的地方会先问你 | 模型 | |
 | ✂️ **[dedash](../../skills/depth/dedash/SKILL.md)** | 删掉代理在句子里乱撒的长破折号，保留连字符、范围和标签分隔用的破折号 | 用户 | |
 | ⸱ **[dedot](../../skills/depth/dedot/SKILL.md)** | 在韩语文字里，为每个连接并列项的间隔号建议换成逗号或连接词，并说明理由 | 用户 | ✔ |
-| 🧭 **[readback](../../skills/depth/readback/SKILL.md)** | 动手前先确认自己理解了你的要求，只有两种理解确实不同时才发问 | 模型 | ✔ |
+| 🧭 **[readback](../../skills/depth/readback/SKILL.md)** | 动手前先确认自己理解了你的要求，长要求会把每件事逐条列出以免遗漏，只有两种理解确实不同时才发问 | 模型 | ✔ |
 | 🏹 **[aim](../../skills/depth/aim/SKILL.md)** | 读完你交来的文件或文字，先提出你可能想做的事，你只需确认 | 模型 | ✔ |
 | 📏 **[modelchk](../../skills/depth/modelchk/SKILL.md)** | 选出仍能把事做好的最便宜的模型档位和思考深度 | 模型 | ✔ |
 | 🧹 **[elon](../../skills/depth/elon/SKILL.md)** | 建议删掉或推迟只因习惯而保留的要求和在做的事，并注明每条的出处；外部定下的规则一概不动 | 模型 | ✔ |

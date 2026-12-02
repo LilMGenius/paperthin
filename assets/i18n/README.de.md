@@ -68,7 +68,7 @@ Wähle **einen Weg pro Agent**; wer zwei installiert, lädt jeden Skill doppelt.
 | 🎨 **[re0-style](../../skills/depth/re0-style/SKILL.md)** | Bringt Code auf den projekteigenen Stil und fragt nach, wo das Projekt selbst zwei Wege nutzt | Modell | |
 | ✂️ **[dedash](../../skills/depth/dedash/SKILL.md)** | Entfernt die langen Striche, die ein Agent in Sätze streut, und lässt Bindestriche, Bereiche und Trennstriche in Beschriftungen stehen | Nutzer | |
 | ⸱ **[dedot](../../skills/depth/dedot/SKILL.md)** | Schlägt in koreanischen Texten für jeden Mittelpunkt, der eine Aufzählung verbindet, mit Begründung ein Komma oder ein Bindewort vor | Nutzer | ✔ |
-| 🧭 **[readback](../../skills/depth/readback/SKILL.md)** | Prüft vor der Arbeit, ob er deine Anfrage richtig verstanden hat, und fragt nur nach, wenn zwei Lesarten wirklich auseinandergehen | Modell | ✔ |
+| 🧭 **[readback](../../skills/depth/readback/SKILL.md)** | Prüft vor der Arbeit, ob er deine Anfrage richtig verstanden hat, schreibt bei langen Anfragen jeden Wunsch einzeln auf, damit keiner verloren geht, und fragt nur nach, wenn zwei Lesarten wirklich auseinandergehen | Modell | ✔ |
 | 🏹 **[aim](../../skills/depth/aim/SKILL.md)** | Liest die Dateien oder den Text, die du übergibst, und schlägt vor, was du vermutlich willst; du bestätigst nur noch | Modell | ✔ |
 | 📏 **[modelchk](../../skills/depth/modelchk/SKILL.md)** | Wählt die günstigste Modellstufe und Denktiefe, mit denen die Aufgabe noch gut gelingt | Modell | ✔ |
 | 🧹 **[elon](../../skills/depth/elon/SKILL.md)** | Schlägt vor, Anforderungen und laufende Vorhaben zu streichen oder zu verschieben, die nur aus Gewohnheit bestehen, und nennt jeweils ihre Herkunft; von außen gesetzte Regeln bleiben unberührt | Modell | ✔ |

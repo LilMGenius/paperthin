@@ -68,7 +68,7 @@ Choisissez **une seule voie par agent** ; en installer deux charge chaque skill 
 | 🎨 **[re0-style](../../skills/depth/re0-style/SKILL.md)** | Corrige le code selon le style propre du projet et demande là où le projet lui-même fait les choses de deux façons | modèle | |
 | ✂️ **[dedash](../../skills/depth/dedash/SKILL.md)** | Retire les tirets longs qu'un agent sème dans les phrases, et garde traits d'union, intervalles et tirets d'étiquette | utilisateur | |
 | ⸱ **[dedot](../../skills/depth/dedot/SKILL.md)** | Dans un texte coréen, propose avec sa raison une virgule ou un mot de liaison pour chaque point médian qui relie une énumération | utilisateur | ✔ |
-| 🧭 **[readback](../../skills/depth/readback/SKILL.md)** | Vérifie avant de travailler qu'il a bien compris votre demande, et ne pose une question que si deux lectures divergent vraiment | modèle | ✔ |
+| 🧭 **[readback](../../skills/depth/readback/SKILL.md)** | Vérifie avant de travailler qu'il a bien compris votre demande, note une à une les attentes d'une longue demande pour n'en perdre aucune, et ne pose une question que si deux lectures divergent vraiment | modèle | ✔ |
 | 🏹 **[aim](../../skills/depth/aim/SKILL.md)** | Lit les fichiers ou le texte que vous lui confiez et propose ce que vous voulez sans doute faire ; il ne vous reste qu'à confirmer | modèle | ✔ |
 | 📏 **[modelchk](../../skills/depth/modelchk/SKILL.md)** | Choisit la gamme de modèle la moins chère et l'effort de réflexion qui suffisent encore à bien faire le travail | modèle | ✔ |
 | 🧹 **[elon](../../skills/depth/elon/SKILL.md)** | Propose de retirer ou de reporter les exigences et engagements qui ne tiennent que par habitude, en citant l'origine de chacun ; ne touche jamais aux règles imposées de l'extérieur | modèle | ✔ |
