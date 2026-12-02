@@ -70,7 +70,8 @@ function dimensions(b) {
 export function auditHost(surface, { strict = false } = {}) {
   const findings = [];
   const options = [];
-  const add = (id, text) => findings.push({ id, text });
+  // A review finding asks a person to compare two values; a fail finding is a value the repository's page lacks.
+  const add = (id, text, sev = 'review') => findings.push({ id, text, sev });
   const offer = (id, text) => options.push({ id, text });
   // The opening is compared as GitHub renders it: a <br> is a line break and emphasis markers are not text.
   const rendered = (line) => line.replace(/<br\s*\/?>/gi, ' ').replace(/(\*\*|__|\*|_)(?=\S)([^*_]*?\S)\1/g, '$2');
@@ -79,7 +80,9 @@ export function auditHost(surface, { strict = false } = {}) {
   const sentences = (text) => text.match(/[^.!?]*[.!?]+(?=\s|$)/g)?.map(s => s.trim()) || [text];
   const count = sentences(surface.description || '').length;
   const sentence = sentences(opening).slice(0, count).join(' ') || opening;
-  if (surface.description !== sentence) add('H1', 'Review description against README opening and claims');
+  if (!surface.description?.trim()) add('H9', 'Description missing: write it from the README opening', 'fail');
+  else if (surface.description !== sentence) add('H1', 'Review description against README opening and claims');
+  if (!surface.topics.length) add('H10', 'Topics missing: add them from what the README says the repository is', 'fail');
   if (surface.topics.some(t => !/^[a-z0-9-]+$/.test(t) || t.length > 50)) add('H2', 'Invalid topic');
   if (surface.topics.length > 20) add('H3', 'More than 20 topics');
   if (!surface.homepage) add('H4', 'Homepage missing');
@@ -91,7 +94,7 @@ export function auditHost(surface, { strict = false } = {}) {
     const size = dimensions(surface.image);
     if (!size || surface.image.length >= 1000000 || size[0] < 640 || size[1] < 320) add('H8', 'Social preview must be PNG, JPEG or GIF under 1 MB and at least 640x320; 1280x640 recommended');
   }
-  return { findings, options, ok: !strict || findings.length === 0 };
+  return { findings, options, ok: !findings.some(f => f.sev === 'fail') && (!strict || findings.length === 0) };
 }
 
 const isDir = (path) => existsSync(path) && statSync(path).isDirectory();
@@ -392,7 +395,7 @@ export function main(argv) {
     }
     try {
       const result = auditHost(readHost(values.host), { strict: values.strict });
-      console.log(values.json ? JSON.stringify(result) : [...result.findings.map(f => f.id + ' ' + f.text), ...result.options.map(o => 'option ' + o.id + ' ' + o.text)].join('\n') || 'HOST GREEN');
+      console.log(values.json ? JSON.stringify(result) : [...result.findings.map(f => (f.sev === 'fail' ? 'FAIL ' : '') + f.id + ' ' + f.text), ...result.options.map(o => 'option ' + o.id + ' ' + o.text)].join('\n') || 'HOST GREEN');
       return result.ok ? 0 : 1;
     } catch (error) {
       if (!(error instanceof InputError)) throw error;

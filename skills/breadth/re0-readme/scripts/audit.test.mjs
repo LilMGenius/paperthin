@@ -142,6 +142,21 @@ test('host findings identify each planted violation', () => {
   const changes = { H1: s => s.description = 'Different.', H2: s => s.topics = ['Bad Topic'], H3: s => s.topics = Array(21).fill('ok'), H4: s => s.homepage = '', H6: s => s.community.security = null, H7: s => s.readme = 'A useful tool.\n' + 'x'.repeat(500*1024), H8: s => s.image = png(639,320) };
   for (const [id, change] of Object.entries(changes)) { const s = goodHost(); change(s); assert.ok(auditHost(s).findings.some(f => f.id === id), id); }
 });
+test('an empty description or no topics on a repository with a README fails the host audit without strict', () => {
+  for (const description of ['', null, '  ']) {
+    const s = goodHost(); s.description = description;
+    const result = auditHost(s);
+    assert.ok(result.findings.some(f => f.id === 'H9' && f.sev === 'fail'), JSON.stringify(description));
+    assert.ok(!result.findings.some(f => f.id === 'H1'), 'an absent description is a failure, not a comparison');
+    assert.equal(result.ok, false);
+  }
+  const s = goodHost(); s.topics = [];
+  assert.ok(auditHost(s).findings.some(f => f.id === 'H10' && f.sev === 'fail'));
+  assert.equal(auditHost(s).ok, false);
+  const review = goodHost(); review.description = 'Different.';
+  assert.equal(auditHost(review).ok, true, 'a description that disagrees is a review finding, red only under strict');
+  assert.equal(auditHost(review, { strict: true }).ok, false);
+});
 test('a description of several sentences is read against as many opening sentences', () => {
   const s = goodHost(); s.description = 'A useful tool. It reads files. Built by one person.'; s.readme = '# Tool\n\nA useful tool. It reads files. Built by one person. More detail follows.\n';
   assert.ok(!auditHost(s).findings.some(f => f.id === 'H1'));
