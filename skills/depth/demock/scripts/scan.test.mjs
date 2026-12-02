@@ -1,10 +1,11 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtempSync, mkdirSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import fs, { mkdtempSync, mkdirSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import { syncBuiltinESMExports } from 'node:module';
 import { tmpdir } from 'node:os';
-import { dirname, join } from 'node:path';
+import { dirname, join, sep } from 'node:path';
 import { spawnSync } from 'node:child_process';
-import { fileURLToPath } from 'node:url';
+import { fileURLToPath, pathToFileURL } from 'node:url';
 
 const skill = dirname(dirname(fileURLToPath(import.meta.url)));
 const temps = [];
@@ -98,7 +99,7 @@ test('debug mode left on and a switched-off certificate check are candidates, a 
 });
 
 test('--test-glob adds a test path the default conventions miss', () => {
-  const root = repo({ 'qa/notify.js': "jest.mock('./mailer');\n" });
+  const root = repo({ 'qa/notify.js': "jest.mock('./mailer');\n", 'src/a.js': 'export const a = 1;\n' });
   assert.equal(cli(root, '.').status, 3);
   assert.equal(cli(root, '.', '--test-glob', 'qa').status, 0);
 });
@@ -115,4 +116,118 @@ test('a bad flag, no path or a missing path is a usage error and exits 2', () =>
   assert.equal(cli(root, 'src', '--bogus').status, 2);
   assert.equal(cli(root).status, 2);
   assert.equal(cli(root, 'absent').status, 2);
+});
+
+test('a file that cannot be read is an unreadable input and exits 2', async (t) => {
+  const root = repo({ 'src/a.js': 'export const a = 1;\n' });
+  const target = join(root, 'src', 'a.js');
+  const { main } = await import(pathToFileURL(join(link, 'scripts', 'scan.mjs')).href);
+  const read = fs.readFileSync;
+  t.mock.method(console, 'error', () => {});
+  fs.readFileSync = (path, ...rest) => {
+    if (String(path) === target) throw Object.assign(new Error('EACCES: permission denied'), { code: 'EACCES' });
+    return read(path, ...rest);
+  };
+  syncBuiltinESMExports();
+  try {
+    assert.equal(main([join(root, 'src')]), 2);
+  } finally {
+    fs.readFileSync = read;
+    syncBuiltinESMExports();
+  }
+});
+
+// The working directory and the folders above a repository must not decide what counts as a test path.
+for (const above of ['fixtures', 'spec']) {
+  test(`a repository inside a folder named ${above} is still scanned from above it`, () => {
+    const outer = repo({ [above + '/app/.git/HEAD']: 'ref: refs/heads/main\n', [above + '/app/src/notify.js']: "jest.mock('./mailer');\n" });
+    const run = cli(outer, above + '/app/src', '--json');
+    assert.equal(run.status, 3);
+    assert.deepEqual(found(run), [above + '/app/src/notify.js:1:mock-import']);
+  });
+}
+
+test('a --test-glob with a slash is read from the repository root, even when the scan runs from the skill folder', () => {
+  const root = repo({ '.git/HEAD': 'ref: refs/heads/main\n', 'src/testing/double.js': "jest.mock('./mailer');\n", 'src/notify.js': "jest.mock('./mailer');\n" });
+  const run = cli(link, root, '--test-glob', 'src/testing/**', '--json');
+  assert.equal(run.status, 3);
+  assert.equal(run.json().testFiles, 1);
+  assert.deepEqual(found(run), [join(root, 'src', 'notify.js').split(sep).join('/') + ':1:mock-import']);
+});
+
+test('a scope whose every file reads as a test path exits 4, never as a clean run', () => {
+  const outer = repo({ 'spec/app/src/notify.js': "jest.mock('./mailer');\n" });
+  const run = cli(outer, 'spec/app/src');
+  assert.equal(run.status, 4);
+  assert.match(run.stderr, /every file .* test path/);
+});
+
+test('an empty catch, a catch that only logs and an empty promise catch are candidates', () => {
+  const root = repo({
+    'src/a.js': 'export function a(f) {\n  try { f(); } catch {}\n}\n',
+    'src/b.js': "export function b(f) {\n  try {\n    f();\n  } catch (e) {\n    // ignore\n  }\n}\n",
+    'src/c.js': "export function c(f) {\n  try {\n    f();\n  } catch (e) {\n    console.warn('c failed',\n      e);\n  }\n}\n",
+    'src/d.js': 'export const d = (p) => p.catch(() => {});\n',
+    'src/e.js': "export function e(f) {\n  try {\n    f();\n  } catch (err) {\n    logger.error(err);\n    throw err;\n  }\n}\n",
+  });
+  const run = cli(root, 'src', '--json');
+  assert.equal(run.status, 3);
+  assert.deepEqual(found(run), ['src/a.js:2:swallow', 'src/b.js:4:swallow', 'src/c.js:4:swallow', 'src/d.js:1:swallow']);
+});
+
+test('an except that only passes or logs and falls through is a candidate, one that logs and raises is not', () => {
+  const root = repo({
+    'app/a.py': 'def a(f):\n    try:\n        f()\n    except Exception:\n        pass\n',
+    'app/b.py': 'def b(f):\n    try:\n        f()\n    except ValueError as e:\n        logger.warning(\n            "b failed %s", e)\n    return 1\n',
+    'app/c.py': 'def c(f):\n    try:\n        f()\n    except: pass\n',
+    'app/d.py': 'def d(f):\n    try:\n        f()\n    except OSError:\n        logging.exception("d failed")\n        raise\n',
+  });
+  const run = cli(root, 'app', '--json');
+  assert.equal(run.status, 3);
+  assert.deepEqual(found(run), ['app/a.py:4:swallow', 'app/b.py:4:swallow', 'app/c.py:4:swallow']);
+});
+
+test('a gate that lets the request through when its key is missing is a candidate, an emptiness check is not', () => {
+  const root = repo({
+    'src/auth.js': 'export function verify(req) {\n  if (!process.env.API_KEY) return true;\n  return req.key === process.env.API_KEY;\n}\n',
+    'src/sign.js': 'export function signed(req, next) {\n  if (!SIGNING_KEY) {\n    return next();\n  }\n}\n',
+    'src/list.js': 'export function isEmpty(list) {\n  if (!list) return true;\n  return list.length === 0;\n}\n',
+    'app/guard.py': 'def allowed(token):\n    if not settings.WEBHOOK_SECRET:\n        return True\n    return token == settings.WEBHOOK_SECRET\n',
+  });
+  const run = cli(root, '.', '--json');
+  assert.equal(run.status, 3);
+  assert.deepEqual(found(run), ['app/guard.py:2:fail-open', 'src/auth.js:2:fail-open', 'src/sign.js:2:fail-open']);
+});
+
+test('a development fallback written across lines and a settings-class field default are candidates', () => {
+  const root = repo({
+    'src/config.js': "export const db =\n  process.env.DATABASE_URL ||\n  'postgres://localhost:5432/app';\nexport const region =\n  process.env.REGION ||\n  'eu-west-1';\n",
+    'app/settings.py': [
+      'import os',
+      'from pydantic_settings import BaseSettings',
+      'BROKER = os.environ.get(',
+      '    "BROKER_URL",',
+      '    "redis://127.0.0.1:6379/0",',
+      ')',
+      'class Settings(BaseSettings):',
+      '    database_url: str = "postgres://localhost/app"',
+      '    secret_key: str = "not-for-production"',
+      '    region: str = "eu-west-1"',
+      '    api_key: str = ""',
+      '',
+      '    def dsn(self):',
+      '        password = "inner"',
+      '        return self.database_url',
+    ].join('\n') + '\n',
+  });
+  const run = cli(root, '.', '--json');
+  assert.equal(run.status, 3);
+  assert.deepEqual(found(run), ['app/settings.py:3:dev-default', 'app/settings.py:8:dev-default', 'app/settings.py:9:dev-default', 'src/config.js:2:dev-default']);
+});
+
+test('a fallback to a reserved documentation host is named a placeholder host, not a development default', () => {
+  const root = repo({ 'src/config.js': "export const payments = process.env.PAYMENTS_URL ?? 'https://api.payments.example.com/v2';\n" });
+  const run = cli(root, 'src', '--json');
+  assert.equal(run.status, 3);
+  assert.deepEqual(found(run), ['src/config.js:1:placeholder-host']);
 });
