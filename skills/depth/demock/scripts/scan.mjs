@@ -1,5 +1,6 @@
 #!/usr/bin/env node
-// List candidates for a test double, a swallowed failure or a placeholder standing on a real code path, outside the test paths.
+// List candidates for a test double, a swallowed failure, a placeholder or a dev default standing on a real code path,
+// outside the test paths and the dev-only config files.
 // A candidate is a lead for a reader, never a verdict: the skill decides whether it reaches the real path and what it is.
 // Usage: node scan.mjs <paths...> [--test-glob <glob>]... [--json]
 // Exit codes: 0 no candidate; 3 one or more candidates; 2 usage or an unreadable input.
@@ -9,14 +10,19 @@ import { fileURLToPath } from 'node:url';
 import { parseArgs } from 'node:util';
 
 const USAGE = 'usage: node scan.mjs <paths...> [--test-glob <glob>]... [--json]';
-export const KINDS = Object.freeze(['mock-import', 'double-name', 'not-implemented', 'swallow', 'placeholder-return']);
+export const KINDS = Object.freeze(['mock-import', 'double-name', 'not-implemented', 'swallow', 'placeholder-return', 'dev-default']);
 
 export class InputError extends Error {}
 
 const SKIP_DIRS = new Set(['.git', 'node_modules', 'dist', 'build']);
 const SOURCE = new Set(['.js', '.mjs', '.cjs', '.jsx', '.ts', '.mts', '.cts', '.tsx', '.py', '.go', '.java', '.kt', '.kts', '.scala', '.cs', '.rb', '.rs', '.php', '.swift']);
+const CONFIG = new Set(['.env', '.json', '.yaml', '.yml', '.toml', '.ini', '.properties', '.conf', '.cfg']);
 const TEST_DIRS = new Set(['test', 'tests', '__tests__', 'spec', 'fixtures']);
 const TEST_FILES = [/\.test\.[^/]+$/, /\.spec\.[^/]+$/, /^test_[^/]*\.py$/, /_test\.py$/, /_test\.go$/, /^conftest\.py$/];
+// A config file named as an example, a template or a dev, local or test profile is one the real path never loads.
+const DEV_CONFIG = /(?:^|[._-])(?:example|sample|template|dist|dev|development|local|test|testing)(?=[._-]|$)/i;
+
+export const isConfig = (name) => CONFIG.has(extname(name)) || /^\.env(?:\.|$)/.test(name);
 
 // A glob without a slash matches any one path segment, as in .gitignore; with a slash it matches the whole path.
 export function globToRegExp(glob) {
@@ -122,11 +128,59 @@ function pythonSwallows(lines, hits) {
   });
 }
 
-export function scanText(text, ext) {
+// A dev default is a value that serves development, not the deploy: a local endpoint, a placeholder secret, a weak or
+// test-mode secret under a secret's name, a test-double flag switched on, or a dev, test or sandbox mode.
+const DEV_HOST = /\blocalhost\b|\b127\.0\.0\.1\b|\[::1\]/i;
+const STAND_IN = /\bchange[-_ ]?me\b|\byour[-_][\w-]*(?:key|token|secret|password)\b|\binsecure\b/i;
+const SECRET_NAME = /^(?!key$).*(?:key|secret|token|passw|pwd|credential)/i;
+const WEAK_SECRET = /^(?:secret|password|dev|test|dummy|fake|mock|placeholder|admin|x{3,}|1234\d*)$|(?:^|[_-])test(?:[_-]|$)/i;
+const DOUBLE_FLAG = /mock|fake|stub|sandbox|test[-_]?mode|dry[-_]?run/i;
+const ON = /^(?:true|1|yes|on)$/i;
+const MODE_NAME = /(?:env|environment|mode|profiles?(?:[._]active)?)$/i;
+const DEV_MODE = /^(?:dev|development|local|test|sandbox)$/i;
+
+export function isDevDefault(name, value) {
+  return DEV_HOST.test(value) || STAND_IN.test(value) || (SECRET_NAME.test(name) && WEAK_SECRET.test(value))
+    || (DOUBLE_FLAG.test(name) && ON.test(value)) || (MODE_NAME.test(name) && DEV_MODE.test(value));
+}
+
+// A setting line of an env, ini, properties, toml, yaml or json file: an optional export or list dash, a key, = or :, a value.
+const SETTING = /^\s*(?:export\s+|-\s+)?["']?([\w.-]+)["']?\s*[:=]\s*(.*?)\s*,?\s*$/;
+// A setting the code reads from the environment, named by the first word after the read, and the literal it falls back
+// to: the one after ||, ??, or, or the default argument's comma. A comparison with a literal is no fallback.
+const ENV_READ = /(?:process\.env|import\.meta\.env|os\.environ(?:\.get)?|os\.[Gg]etenv|\bENV(?:\.fetch)?|System\.getenv|GetEnvironmentVariable|env::var)\W{0,4}(\w+)["'`]?/;
+const FALLBACK = /^[\s)\]]*(?:\|\||\?\?|,|\bor\b)\s*(["'`])((?:\\.|(?!\1).)*)\1/;
+// A name assigned a literal, or a bare true or 1, in code: a constant, a field, a keyword argument, a parameter default.
+const ASSIGNED = /(\w+)["']?\s*(?<![=!<>])[:=]\s*(?:(["'`])((?:\\.|(?!\2).)*)\2|(true|True|1)\b)/g;
+
+function configDefaults(lines, hits) {
+  lines.forEach((line, i) => {
+    const m = line.match(SETTING);
+    if (m && isDevDefault(m[1], m[2].replace(/\s+#.*$/, '').replace(/^(["'])(.*)\1$/, '$2'))) hits.push({ line: i + 1, kind: 'dev-default', evidence: line.trim().slice(0, 160) });
+  });
+}
+
+function sourceDefaults(lines, hits) {
+  lines.forEach((line, i) => {
+    if (/^\s*(?:\/\/|\/\*|\*|#)/.test(line)) return;
+    const read = line.match(ENV_READ);
+    const literal = read && line.slice(read.index + read[0].length).match(FALLBACK);
+    const fallback = literal && isDevDefault(read[1], literal[2]);
+    if (fallback || [...line.matchAll(ASSIGNED)].some((a) => isDevDefault(a[1], a[3] ?? a[4]))) hits.push({ line: i + 1, kind: 'dev-default', evidence: line.trim().slice(0, 160) });
+  });
+}
+
+// name is the file's base name, which decides whether it is read as config or as source.
+export function scanText(text, name) {
   const lines = text.split(/\r?\n/);
+  const hits = [];
+  if (isConfig(name)) {
+    configDefaults(lines, hits);
+    return hits;
+  }
+  const ext = extname(name);
   const starts = [0];
   for (let i = 0; i < text.length; i++) if (text[i] === '\n') starts.push(i + 1);
-  const hits = [];
   lines.forEach((line, i) => {
     const seen = new Set();
     for (const [kind, re] of LINE_RULES) {
@@ -138,6 +192,7 @@ export function scanText(text, ext) {
   });
   if (ext === '.py') pythonSwallows(lines, hits);
   else braceSwallows(text, starts, lines, hits);
+  sourceDefaults(lines, hits);
   return hits.sort((a, b) => a.line - b.line || KINDS.indexOf(a.kind) - KINDS.indexOf(b.kind));
 }
 
@@ -156,7 +211,7 @@ function walk(dir, files) {
     const full = resolve(dir, entry.name);
     if (entry.isDirectory()) {
       if (!SKIP_DIRS.has(entry.name)) walk(full, files);
-    } else if (entry.isFile() && SOURCE.has(extname(entry.name))) files.push(full);
+    } else if (entry.isFile() && (SOURCE.has(extname(entry.name)) || isConfig(entry.name))) files.push(full);
   }
 }
 
@@ -164,6 +219,7 @@ export function scan(paths, { testGlobs = [] } = {}) {
   const candidates = [];
   let scanned = 0;
   let testFiles = 0;
+  let devConfigs = 0;
   for (const raw of paths) {
     const arg = resolve(raw);
     if (!existsSync(arg)) throw new InputError('no such path: ' + raw);
@@ -176,16 +232,21 @@ export function scan(paths, { testGlobs = [] } = {}) {
         testFiles++;
         continue;
       }
+      const name = basename(file);
+      if (isConfig(name) && DEV_CONFIG.test(name)) {
+        devConfigs++;
+        continue;
+      }
       scanned++;
-      for (const hit of scanText(readFileSync(file, 'utf8'), extname(file))) candidates.push({ file: rel.startsWith('..') ? toPosix(file) : rel, ...hit });
+      for (const hit of scanText(readFileSync(file, 'utf8'), name)) candidates.push({ file: rel.startsWith('..') ? toPosix(file) : rel, ...hit });
     }
   }
-  return { scanned, testFiles, testGlobs, candidates };
+  return { scanned, testFiles, devConfigs, testGlobs, candidates };
 }
 
 export function format(result) {
   const out = result.candidates.map((c) => c.file + ':' + c.line + '  ' + c.kind + '  ' + c.evidence);
-  out.push(result.candidates.length + ' candidate(s) in ' + result.scanned + ' file(s); ' + result.testFiles + ' test file(s) skipped');
+  out.push(result.candidates.length + ' candidate(s) in ' + result.scanned + ' file(s); ' + result.testFiles + ' test file(s), ' + result.devConfigs + ' dev config file(s) skipped');
   return out.join('\n');
 }
 

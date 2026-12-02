@@ -62,6 +62,34 @@ test('a Python except that returns None is a candidate', () => {
   assert.match(run.json().candidates[0].evidence, /except Exception: \.\.\. return None/);
 });
 
+test('a dev default planted in a loaded config or a setting fallback is a candidate, a dev-only profile is not', () => {
+  const planted = 'API_URL=http://localhost:3000\nAPI_KEY=changeme\nUSE_MOCK_PAYMENTS=true\nNODE_ENV=development\nREGION=eu-west-1\n';
+  const root = repo({
+    '.env.production': planted,
+    '.env.example': planted,
+    'config/app.dev.yaml': 'db: postgres://localhost/app\n',
+    'config/default.json': '{\n  "dsn": "postgres://app@db.internal/app",\n  "paymentKey": "sk_test_abc123"\n}\n',
+    'src/client.js': "export const base = process.env.API_URL || 'http://127.0.0.1:8080';\nexport const region = process.env.REGION || 'eu-west-1';\n",
+    'app/settings.py': "import os\nSECRET_KEY = os.environ.get('SECRET_KEY', 'django-insecure-abc')\nTIMEOUT = os.environ.get('TIMEOUT', '30')\n",
+  });
+  const run = cli(root, '.', '--json');
+  assert.equal(run.status, 3);
+  assert.deepEqual(found(run).sort(), [
+    '.env.production:1:dev-default', '.env.production:2:dev-default', '.env.production:3:dev-default', '.env.production:4:dev-default',
+    'app/settings.py:2:dev-default', 'config/default.json:3:dev-default', 'src/client.js:1:dev-default',
+  ]);
+  assert.equal(run.json().devConfigs, 2);
+});
+
+test('a sandbox mode or a test key under a secret name is a dev default, a comparison, a menu key or a form hint is not', () => {
+  const root = repo({
+    'deploy/app.properties': 'payment.mode=sandbox\nspring.profiles.active=dev\nPAY_SECRET=rzp_test_9f8e7d\n',
+    'src/ui.js': "if (process.env.NODE_ENV === 'development') log();\nconst items = [{ key: 'admin', label: 'Admin' }];\nconst hint = { placeholder: 'Enter your password' };\n",
+  });
+  const run = cli(root, '.', '--json');
+  assert.deepEqual(found(run), ['deploy/app.properties:1:dev-default', 'deploy/app.properties:2:dev-default', 'deploy/app.properties:3:dev-default']);
+});
+
 test('--test-glob adds a test path the default conventions miss', () => {
   const root = repo({ 'qa/notify.js': "jest.mock('./mailer');\n" });
   assert.equal(cli(root, '.').status, 3);
