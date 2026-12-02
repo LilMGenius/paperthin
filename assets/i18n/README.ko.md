@@ -109,7 +109,7 @@
 | 📝 **[re0-memo](../../skills/coil/re0-memo/SKILL.md)** | 끝났거나 실패한 주기에서 교훈과 피해야 할 실수를 뽑아냅니다 | 모델 | |
 | 🔁 **[backprop](../../skills/coil/backprop/SKILL.md)** | 지적받은 교훈을 그 원인이 된 문서와 규칙에 되돌려 고치고 깔끔하게 정리합니다 | 모델 | |
 | 🧱 **[re0-work](../../skills/coil/re0-work/SKILL.md)** | 처음부터 다시 시작하되, 다시 쓸 가치가 증명된 교훈만 가져갑니다 | 모델 | |
-| 🗺️ **[catchup](../../skills/coil/catchup/SKILL.md)** | 자리를 비운 사이의 일을 따라잡게 해 줍니다. 내가 할 일, 바뀐 것, 새로 생긴 용어의 뜻을 알려 줍니다 | 모델 | ✔ |
+| 🗺️ **[recap0](../../skills/coil/recap0/SKILL.md)** | 자리를 비운 사이의 일을 따라잡게 해 줍니다. 내가 할 일, 바뀐 것, 새로 생긴 용어의 뜻을 알려 줍니다 | 모델 | ✔ |
 | 🎯 **[nba](../../skills/coil/nba/SKILL.md)** | 일이 어디까지 왔는지 읽고, 선택지 목록 대신 가장 좋은 다음 한 걸음을 알려 줍니다 | 모델 | ✔ |
 | 🗂️ **[re0-plan](../../skills/coil/re0-plan/SKILL.md)** | 새 작업 주기를 시작하기 전에 설계, 작업 순서, 증거 파일이 담긴 폴더를 엽니다 | 사용자 | |
 | 🌀 **[re0-loop](../../skills/coil/re0-loop/SKILL.md)** | 만들고, 시험하고, 배우고, 다시 시작하는 주기를 계속 돌려 코드 대신 교훈이 쌓이게 합니다 | 모델 | |

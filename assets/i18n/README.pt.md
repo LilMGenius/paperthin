@@ -109,7 +109,7 @@ Escolha **uma rota por agent**; instalar duas carrega cada skill duas vezes.
 | 📝 **[re0-memo](../../skills/coil/re0-memo/SKILL.md)** | Tira as lições, e os erros a evitar, de um ciclo concluído ou fracassado | model | |
 | 🔁 **[backprop](../../skills/coil/backprop/SKILL.md)** | Leva a lição de uma correção de volta aos documentos e regras que causaram o erro e depois os arruma | model | |
 | 🧱 **[re0-work](../../skills/coil/re0-work/SKILL.md)** | Recomeça do zero e leva só as lições que provaram valer a reutilização | model | |
-| 🗺️ **[catchup](../../skills/coil/catchup/SKILL.md)** | Atualiza você depois de um tempo fora: o que espera por você, o que mudou e o que querem dizer os termos novos | model | ✔ |
+| 🗺️ **[recap0](../../skills/coil/recap0/SKILL.md)** | Atualiza você depois de um tempo fora: o que espera por você, o que mudou e o que querem dizer os termos novos | model | ✔ |
 | 🎯 **[nba](../../skills/coil/nba/SKILL.md)** | Lê em que ponto o trabalho está e indica o melhor próximo passo, um só, sem cardápio | model | ✔ |
 | 🗂️ **[re0-plan](../../skills/coil/re0-plan/SKILL.md)** | Antes de começar um novo ciclo de trabalho, abre a pasta dele com os arquivos de desenho, fluxo e evidências | user | |
 | 🌀 **[re0-loop](../../skills/coil/re0-loop/SKILL.md)** | Mantém girando o ciclo de construir, testar, aprender e recomeçar, para acumular lições e não código | model | |
