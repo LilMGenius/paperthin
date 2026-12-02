@@ -95,6 +95,7 @@ Pick **one route per agent**; installing two loads every skill twice.
 | 🔗 **[ssotize-local](./skills/breadth/ssotize-local/SKILL.md)** | Merges duplicate files or folders into one real copy the others link to, with a tested way back | model | |
 | 📖 **[re0-readme](./skills/breadth/re0-readme/SKILL.md)** | Sorts a README and its AGENTS.md so each line sits in the file whose reader needs it | model | |
 | 📥 **[re0-import](./skills/breadth/re0-import/SKILL.md)** | Files handed-over material into the right page of an existing knowledge base, by that base's own rules, and reports what has no home | user | |
+| 🏷️ **[labelchk](./skills/breadth/labelchk/SKILL.md)** | Suggests which labels, tags or keywords fit an issue, a project or a post, in the words that place already uses, and applies none | model | ✔ |
 | 🆙 **[re0-upgrade](./skills/breadth/re0-upgrade/SKILL.md)** | Brings your install up to the full current catalog in one confirmed step: retires renamed skills and adds new ones | user | |
 
 ### `coil/`

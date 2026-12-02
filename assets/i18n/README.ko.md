@@ -98,6 +98,7 @@
 | 🔗 **[ssotize-local](../../skills/breadth/ssotize-local/SKILL.md)** | 중복된 파일이나 폴더를 실제 사본 하나로 합치고 나머지는 링크로 잇습니다. 되돌리는 방법도 검증해 둡니다 | 모델 | |
 | 📖 **[re0-readme](../../skills/breadth/re0-readme/SKILL.md)** | README와 AGENTS.md를 살펴 각 줄을 그 줄이 필요한 독자의 파일로 옮깁니다 | 모델 | |
 | 📥 **[re0-import](../../skills/breadth/re0-import/SKILL.md)** | 건네받은 자료를 기존 지식 베이스의 알맞은 문서에 그 베이스의 규칙대로 넣고, 자리가 없는 것은 따로 알려 줍니다 | 사용자 | |
+| 🏷️ **[labelchk](../../skills/breadth/labelchk/SKILL.md)** | 이슈, 프로젝트, 게시글에 붙일 라벨과 태그, 키워드를 그곳에서 이미 쓰는 말로 골라 제안하고, 직접 붙이지는 않습니다 | 모델 | ✔ |
 | 🆙 **[re0-upgrade](../../skills/breadth/re0-upgrade/SKILL.md)** | 확인 한 번으로 설치를 최신 전체 목록으로 올립니다. 이름이 바뀐 스킬은 정리하고 새 스킬은 더합니다 | 사용자 | |
 
 ### `coil/`

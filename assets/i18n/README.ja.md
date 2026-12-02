@@ -98,6 +98,7 @@
 | 🔗 **[ssotize-local](../../skills/breadth/ssotize-local/SKILL.md)** | 重複したファイルやフォルダを実体一つにまとめ、残りはそこへのリンクにします。元に戻す手順も確かめておきます | モデル | |
 | 📖 **[re0-readme](../../skills/breadth/re0-readme/SKILL.md)** | README と AGENTS.md を見て、一行ごとに、それを必要とする読み手のファイルへ移します | モデル | |
 | 📥 **[re0-import](../../skills/breadth/re0-import/SKILL.md)** | 渡された資料を、既存のナレッジベースのふさわしい文書へその規則どおりに収め、置き場のないものは知らせます | ユーザー | |
+| 🏷️ **[labelchk](../../skills/breadth/labelchk/SKILL.md)** | イシューやプロジェクト、投稿に付けるラベルやタグ、キーワードを、その場所ですでに使われている言葉から選んで提案します。自分では付けません | モデル | ✔ |
 | 🆙 **[re0-upgrade](../../skills/breadth/re0-upgrade/SKILL.md)** | 確認一度で、インストールを最新の全カタログに揃えます。名前の変わったスキルは片づけ、新しいものは加えます | ユーザー | |
 
 ### `coil/`
