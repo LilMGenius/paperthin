@@ -1,14 +1,14 @@
 ---
 name: dedot
 disable-model-invocation: true
-description: "Review the middle dots (U+00B7) in a Korean passage, field, section, file or folder the writer names, and propose a per-dot replacement for an open list or a name joined to a qualifier, keeping every legitimate or protected dot and leaving the text unedited."
+description: "Review the middle dots (U+00B7) in a Korean passage, field, section, file or folder the writer names, give each dot one verdict, and propose a replacement for an open list or a name joined to a qualifier, keeping every legitimate or protected dot and leaving the text unedited unless the writer asks for the dots to be fixed in place."
 ---
 
 Review the middle dots in Korean text the writer names, one verdict per dot, and propose a replacement only where a dot strings together an open list or joins a name to a qualifier.
 
 ## Goal
 
-Find every middle dot (U+00B7) in the text the writer named, give each one a single verdict, and propose a replacement for dots in open lists and dots that join a name to a qualifier. The review never edits the writer's text. The skill is user-invoked because a dot review is a deliberate request: within the model's reach it would turn every Korean edit into one.
+Find every middle dot (U+00B7) in the text the writer named, give each one a single verdict, and propose a replacement for dots in open lists and dots that join a name to a qualifier. A review never edits the writer's text; a direct fix, made only when the writer asks for one, edits only the spans a review would propose to change. The skill is user-invoked because a dot review is a deliberate request: within the model's reach it would turn every Korean edit into one.
 
 ## Workflow
 
@@ -17,16 +17,16 @@ Find every middle dot (U+00B7) in the text the writer named, give each one a sin
 The writer's request sets one of three modes.
 
 - **Review**: the writer asks for a middle-dot or punctuation review of a named Korean passage, field, section, file, selection or folder, including a final pass over text after a rewrite. Everything below applies, and the file stays unchanged.
-- **Direct fix**: the writer asks for the dots to be fixed in the file. Apply the judgment below to each dot (legitimate and protected dots stay, each list keeps its relation), write each change's leading proposed span, leave a dot only the writer can decide as written and ask about it, change nothing else, and say plainly which spans changed, which dots were left and why, and what you are asking.
+- **Direct fix**: the writer asks for the dots to be fixed in the file. Apply the judgment below to each dot (legitimate and protected dots stay, each list keeps its relation), write each change's leading proposed span, leave a dot only the writer can decide as written and ask about it, and change nothing else. Report in the form under The report with three differences: the count line's figure to change counts the dots changed, the changes made (each with any alternative span) take the place of proposals, and the last item keeps the basis line but names each edited file, or says no file needed a change, instead of saying the file is unchanged.
 - **Any other task** (a summary, a general copyedit or spelling pass, a check of other punctuation marks such as commas or quotation marks, a translation, a rewrite): do that task as asked, at the full reach it calls for, and leave this skill out of it. Nothing of the review's form carries over: no count line, no per-dot verdicts, no kept or excluded lists, no dots set aside as undecided, no basis line, no statement that the file was unchanged, and no mention of this skill, its rules or the fact that it was not used. The restraint below (only the separators change, the comma comes first, one verdict per dot, nothing said about other marks) shapes middle-dot proposals and nothing else; it never narrows another task. Such a task covers everything it asks for (in a copyedit: spelling, spacing, wording, other punctuation, sentence flow), gives each problem the fix that reads most naturally rather than the smallest one, and offers alternatives wherever a careful editor would; in a copyedit, middle dots are ordinary editing like any other mark.
 
 ### Scope
 
-The scope is exactly what the writer named. If a named file or path does not exist, say which path you looked for, mention a similarly named file nearby only as a question, and stop without reviewing anything. Create, rename or edit no file, not even a temporary extract, beyond the dot edits a direct fix asks for. When the scope is part of a file (a field such as a store-listing description, the section under one heading), find its first and last line and pass them with `--lines`. Dots outside the scope are neither judged nor counted; one line saying that other parts also contain middle dots, with an offer to review them on request, is enough.
+The scope is exactly what the writer named. If a named file or path does not exist, say which path you looked for, mention a similarly named file nearby only as a question, and stop without reviewing anything. Create, rename or edit no file, not even a temporary extract, beyond the dot edits a direct fix asks for. When the scope is part of a file (a field such as a store-listing description, the section under one heading), find its first and last line and pass them with `--lines` on that file alone, one run per file, since the range applies to every file in a run. Dots outside the scope are neither judged nor counted; one line saying that other parts also contain middle dots, with an offer to review them on request, is enough.
 
 ### Finding the dots
 
-Run `node scripts/find.mjs <file-or-folder> [--lines A-B] [--json]`. It lists every U+00B7 in scope with its line, column, a kind and the line text, then the in-scope total, the dots outside `--lines`, and any look-alike characters (U+318D ㆍ, U+2027 ‧, U+30FB ・ and others), which are different characters: never counted, never changed, mentioned only as not in scope. The kinds `code`, `url`, `quote`, `digits`, `formula`, `catalan` and `bullet` are protected contexts it recognised mechanically, and they stay in the count. `review` is everything else: read each in its full sentence or row and judge it below, and still check it for a protected context the script cannot see, such as a proper name. The script is your instrument; the report talks about the writer's text, never about the script, its kinds or exit codes. If you read files any other way, decode them as UTF-8 explicitly, never in the system's default encoding.
+Run `node scripts/find.mjs <file-or-folder> [--lines A-B] [--json]`. It lists every U+00B7 in scope with its line, column, a kind and the line text, then the in-scope total, the dots outside `--lines`, and any look-alike characters (U+318D ㆍ, U+2027 ‧, U+30FB ・ and others), which are different characters: never counted, never changed, mentioned only as not in scope. The kinds `code`, `url`, `quote`, `digits`, `formula`, `catalan` and `bullet` are protected contexts it recognised mechanically, and they stay in the count. `review` is everything else: read each in its full sentence or row and judge it below, and still check it for a protected context the script cannot see, such as a proper name or a quotation that runs across lines. The script is your instrument; the report talks about the writer's text, never about the script, its kinds or exit codes. A file it names as not UTF-8 was not read: tell the writer its dots were not reviewed, and never report it as holding none. If you read files any other way, decode them as UTF-8 explicitly, never in the system's default encoding.
 
 ### Legitimate dots: keep
 
@@ -40,7 +40,7 @@ Closure is judged by meaning, never by how many dots there are: a two-item list 
 
 ### Names and qualifiers
 
-A qualifier is what a dot joins to a name, in one of two kinds: another name for the same subject (an alias, abbreviation, original-language name or former name), or a detail that describes the subject (a year, role or product). Another name goes in parentheses after the primary name (새 이름 · 옛 이름 becomes 새 이름(옛 이름)). A describing detail belongs in the surrounding sentence (홍길동 · 대표 becomes 홍길동 대표) or, in a field that holds only names, in a separate description field. Never propose a spaced middle dot or a spaced dash to attach either kind.
+A qualifier is what a dot joins to a name, in one of two kinds: another name for the same subject (an alias, abbreviation, original-language name or former name), or a detail that describes the subject (a year, role or product). Another name goes in parentheses after the primary name (새 이름 · 옛 이름 becomes 새 이름(옛 이름)). A describing detail belongs in the surrounding sentence (홍길동 · 대표 becomes 홍길동 대표) or, in a field that holds only names, in a separate description field. Never propose a middle dot or a dash, spaced or not, to attach either kind.
 
 ### Open lists: change
 
@@ -52,7 +52,7 @@ Ask instead of deciding when the text cannot settle a dot and only the writer ca
 
 ### Protected: never proposed
 
-A dot in one of these contexts counts as excluded, even where it also plays a keep role above. Quoted text (inside quotation marks, even when it looks like a list); a dot inside one proper name (a company, product, work or event), kept even when the name is also a pair; chemical formulas and mathematics; a dot between two digits, whether in a date or digit group (6·25, 4·19, a decimal written with a dot) or sharing an element (3·4분기); Catalan l·l; a dot used as a list marker at the start of a line; markup syntax, code, and URLs. A dot between separately named things (brands, products, tools) is not inside a name: judge it like any other, as a list or as a name joined to a qualifier.
+A dot in one of these contexts counts as excluded, even where it also plays a keep role above. Quoted text (inside double or single quotation marks, single quotes that set off a term or add emphasis included, even when it looks like a list); a dot inside one proper name (a company, product, work or event), kept even when the name is also a pair; chemical formulas and mathematics; a dot between two digits, whether in a date or digit group (6·25, 4·19, a decimal written with a dot) or sharing an element (3·4분기); Catalan l·l; a dot used as a list marker at the start of a line; markup syntax, code, and URLs. A dot between separately named things (brands, products, tools) is not inside a name: judge it like any other, as a list or as a name joined to a qualifier.
 
 ### Proposing a replacement
 
@@ -67,7 +67,7 @@ For an open list, choose a replacement that fits its context.
 
 ### The report
 
-Write to the writer in their language, about their text:
+Write to the writer in the language of their request (not the language of the text under review), about their text:
 
 1. One opening line with the counts in dots: in-scope U+00B7 total, how many to change, kept, excluded as protected, and undecided, summing to the total. Digit and date dots are in the total; look-alikes and out-of-scope dots are not.
 2. The proposals.
@@ -83,7 +83,7 @@ Give each dot one verdict; an answer that offers both a change and a keep for on
 
 For a name proposal, name [the Microsoft Style Guide](https://learn.microsoft.com/en-us/style-guide/acronyms), which puts an acronym in parentheses after the spelled-out term, as the basis for parentheses, and [Wikidata label guidance](https://www.wikidata.org/wiki/Help:Label), which puts disambiguating details in the description rather than the label, as the basis for moving a describing detail out of the name. Say that parentheses for an alias, original-language name or former name extend the acronym convention and are this skill's own rule; the two rulings below do not address names.
 
-Name both rulings, 온라인가나다 324634 and 327303, as the basis for keeping the three roles and for the comma or 및 in prose. Where you cite the rulings, say that spacing in a label row and the slash option are this skill's own rules, not part of the rulings, and that 와/과, 이나 and 또는 are chosen from the sentence's meaning and are not what the rulings test; 및 itself is in the rulings. Cite no statistics or detector studies, and claim no benefit beyond matching the rulings.
+Name both rulings, 온라인가나다 324634 and 327303, as the basis for keeping the three roles and for the comma or 및 in prose. When the report offers a slash or a label row's spacing, say that it is this skill's own rule, not part of the rulings; when it offers 와/과, 이나 or 또는, say that it was chosen from the sentence's meaning and is not what the rulings test (및 itself is in the rulings). Say nothing about an option the report did not offer. Cite no statistics or detector studies, and claim no benefit beyond matching the rulings.
 
 ## Verification
 

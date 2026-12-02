@@ -82,6 +82,28 @@ test('curly and corner quotes, a www address, a tilde fence and an indented or l
   assert.deepEqual(spots(result), ['1:3:quote', '1:9:quote', '1:15:quote', '2:21:url', '4:2:code', '6:3:bullet', '7:1:bullet']);
 });
 
+test('single quotes, curly or straight, protect a dot, an apostrophe does not, and a line-start dot before text is a list marker', () => {
+  const body = [
+    '‘빠르게' + D + '가볍게’ 슬로건',
+    "'가" + D + "나'를 강조",
+    "it's a" + D + "b and that's",
+    D + '첫 항목',
+    "그는'가" + D + "나'라고",
+    '',
+  ].join('\n');
+  const root = repo({ 'a.md': body });
+  assert.deepEqual(spots(cli(root, 'a.md', '--json').json()), ['1:5:quote', '2:3:quote', '3:7:review', '4:1:bullet', '5:5:quote']);
+});
+
+test('a file that is not valid UTF-8 is named and left unscanned, never counted as holding no dots', () => {
+  const root = repo({ 'a.txt': Buffer.from('bbe7b0faa1a4b9e820b5ee', 'hex'), 'b.md': '가' + D + '나\n' });
+  const result = cli(root, '.', '--json').json();
+  assert.deepEqual(result.notUtf8, ['a.txt']);
+  assert.equal(result.scanned, 1);
+  assert.equal(result.inScope, 1);
+  assert.match(cli(root, '.').stdout, /^not UTF-8, not scanned: a\.txt$/m);
+});
+
 test('a fence closes only on a fence of the same character at least as long, so a shorter one inside stays code', () => {
   const body = [TICK.repeat(4), TICK.repeat(3), '가' + D + '나', TICK.repeat(4), '다' + D + '라', ''].join('\n');
   const root = repo({ 'a.md': body });
