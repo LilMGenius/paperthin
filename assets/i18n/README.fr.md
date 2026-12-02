@@ -142,15 +142,18 @@ Ces skills parient à l'inverse : **chacun retire quelque chose**, et [l'index](
 <a id="the-proof"></a>
 ## La preuve
 
-**NVIDIA l'a mesuré : un agent qui lâche son long historique et travaille à partir d'une note courte garde son score.**
+**NVIDIA l'a mesuré : un agent qui lâche son long historique et travaille à partir d'une note courte reste à quelques points de l'historique complet.**
 
 | Ce que NVIDIA a mesuré | Contexte long | Note courte |
 |---|---|---|
 | SWE-bench Verified, Claude Opus 4.5 | 70.0 | 70.2 |
-| Plus grand contexte nécessaire au run | 200K tokens | 16K tokens |
-| Débit de service des modèles à poids ouverts, H100 | fenêtre de 256K | jusqu'à 7x plus à 16K |
+| Terminal-Bench 2.1, Claude Opus 4.5 | 47.2 | 51.8 |
+| SWE-bench Verified, GPT 5.6 Sol | 84.4 | 82.4 |
+| Terminal-Bench 2.1, GPT 5.6 Sol | 87.6 | 84.3 |
+| Plus grand contexte nécessaire à un run | 130K à 200K tokens | 15K à 37K tokens |
+| Débit de décodage des modèles à poids ouverts, H100 | fenêtre de 256K | jusqu'à 7x plus à 16K |
 
-<sub>Belcak et al. (NVIDIA), [You don't need long context](https://arxiv.org/abs/2611.05306), arXiv 2611.05306, 2026-11-03. Les lignes un et deux viennent du tableau 2 : Opus 4.5 agissant pas à pas sur une note d'état. La ligne trois vient de la figure 1 (GLM 5.2 3,6x, Kimi K2.6 5,6x, Qwen 3 Coder Next 7x).</sub>
+<sub>Belcak et al. (NVIDIA), [You don't need long context](https://arxiv.org/abs/2611.05306), arXiv 2611.05306, 2026-11-03. Les lignes un à cinq viennent du tableau 2 : l'historique complet face à une action à la fois sur une note d'état, dont le plus grand appel sur la tâche médiane tenait en 7K à 9K tokens. La ligne six vient de la figure 4 (GLM 5.2 3,6x, Kimi K2.6 5,6x, Qwen 3 Coder Next 7x).</sub>
 
 **La skill de Paperthin qui prend en charge chaque résultat :**
 
@@ -160,7 +163,7 @@ Ces skills parient à l'inverse : **chacun retire quelque chose**, et [l'index](
 | Une bonne note garde la tâche au plus près de ses mots d'origine | `re0-loop` garde chaque demande ouverte sur la liste quand la session est compactée ou repart à neuf |
 | Une bonne note garde ce qui est en cours, pourquoi, et la suite | `re0-memo` fait d'un cycle terminé la porte du suivant, `nba` désigne le prochain pas |
 | Une bonne note garde le plan, les conditions de fin et l'emplacement des ressources | `re0-plan` ouvre le cycle avec ses fichiers de conception, de déroulé et de preuves, `re0-workflow` garde l'ordre des skills et sa condition de fin dans le rapport d'où il reprend |
-| Une action à la fois sur une note d'état garde le score entier | `shower` confie la note seule à un lecteur sans historique et demande si elle tient debout |
+| Une action à la fois sur une note d'état reste à quelques points de l'historique complet | `shower` confie la note seule à un lecteur sans historique et demande si elle tient debout |
 | Une fenêtre plus petite sert jusqu'à 7x plus vite | `elon` retire ce qui ne reste que par habitude, `debloat` garde ce qui porte, `re0` réécrit au lieu d'empiler les rustines |
 
 <a id="credits"></a>

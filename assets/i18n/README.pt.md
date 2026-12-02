@@ -142,15 +142,18 @@ Estas skills apostam no contrário: **cada uma tira algo**, e [o índice](#the-i
 <a id="the-proof"></a>
 ## A prova
 
-**A NVIDIA mediu: um agente que larga o histórico longo e trabalha a partir de uma nota curta mantém a pontuação.**
+**A NVIDIA mediu: um agente que larga o histórico longo e trabalha a partir de uma nota curta fica a poucos pontos do histórico completo.**
 
 | O que a NVIDIA mediu | Contexto longo | Nota curta |
 |---|---|---|
 | SWE-bench Verified, Claude Opus 4.5 | 70.0 | 70.2 |
-| Maior contexto de que a execução precisou | 200K tokens | 16K tokens |
-| Vazão de serviço de pesos abertos, H100 | janela de 256K | até 7x maior com 16K |
+| Terminal-Bench 2.1, Claude Opus 4.5 | 47.2 | 51.8 |
+| SWE-bench Verified, GPT 5.6 Sol | 84.4 | 82.4 |
+| Terminal-Bench 2.1, GPT 5.6 Sol | 87.6 | 84.3 |
+| Maior contexto de que uma execução precisou | 130K a 200K tokens | 15K a 37K tokens |
+| Vazão de decodificação de pesos abertos, H100 | janela de 256K | até 7x maior com 16K |
 
-<sub>Belcak et al. (NVIDIA), [You don't need long context](https://arxiv.org/abs/2611.05306), arXiv 2611.05306, 2026-11-03. As linhas um e dois são a tabela 2: Opus 4.5 agindo um passo por vez sobre uma nota de estado. A linha três é a figura 1 (GLM 5.2 3,6x, Kimi K2.6 5,6x, Qwen 3 Coder Next 7x).</sub>
+<sub>Belcak et al. (NVIDIA), [You don't need long context](https://arxiv.org/abs/2611.05306), arXiv 2611.05306, 2026-11-03. As linhas um a cinco são a tabela 2: o histórico completo contra uma ação por vez sobre uma nota de estado, cuja maior chamada na tarefa mediana ficou em 7K a 9K tokens. A linha seis é a figura 4 (GLM 5.2 3,6x, Kimi K2.6 5,6x, Qwen 3 Coder Next 7x).</sub>
 
 **Qual skill do Paperthin cuida de cada achado:**
 
@@ -160,7 +163,7 @@ Estas skills apostam no contrário: **cada uma tira algo**, e [o índice](#the-i
 | Uma boa nota mantém a tarefa perto das palavras originais | `re0-loop` mantém na lista cada pedido em aberto quando a sessão é compactada ou recomeça |
 | Uma boa nota guarda o que está sendo feito, por quê e o que vem depois | `re0-memo` transforma um ciclo terminado no portão do próximo, `nba` aponta o próximo passo |
 | Uma boa nota guarda o plano, as condições de conclusão e onde está cada coisa | `re0-plan` abre o ciclo com seus arquivos de design, fluxo e evidência, `re0-workflow` deixa a ordem das skills e sua condição de conclusão no relatório de onde retoma |
-| Uma ação por vez sobre uma nota de estado mantém a pontuação inteira | `shower` entrega só a nota a um leitor sem histórico e pergunta se ela se sustenta sozinha |
+| Uma ação por vez sobre uma nota de estado fica a poucos pontos do histórico completo | `shower` entrega só a nota a um leitor sem histórico e pergunta se ela se sustenta sozinha |
 | Uma janela menor serve até 7x mais rápido | `elon` tira o que só ficou por hábito, `debloat` corta até o que sustenta peso, `re0` reescreve em vez de empilhar remendos |
 
 <a id="credits"></a>
