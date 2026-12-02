@@ -1,5 +1,5 @@
 import { createHash } from 'node:crypto';
-import { copyFileSync, existsSync, globSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { copyFileSync, existsSync, globSync, lstatSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { basename, dirname, isAbsolute, join, relative, resolve, sep } from 'node:path';
 import { spawnSync } from 'node:child_process';
@@ -78,6 +78,9 @@ try {
   if (remote.startsWith('-')) throw new Error('Invalid remote name');
   const url = git('remote', 'get-url', remote);
   check(url === git('remote', 'get-url', '--push', remote), 'remote fetch and push destinations agree');
+  if (run('rev-parse', '--verify', '--quiet', 'refs/heads/main').status !== 0) {
+    throw new Error('The checkout has no local branch main, the line the handoff replaces');
+  }
   const oldTip = git('rev-parse', '--verify', 'refs/heads/main');
   const timestamp = git('log', '-1', '--date=format:%Y%m%d-%H%M%S', '--format=%cd', oldTip);
   const archive = `archive/${timestamp}`;
@@ -194,17 +197,12 @@ try {
   if (inside(repo, actualSnapshot) || inside(actualSnapshot, repo) || (prepared && (inside(prepared, actualSnapshot) || inside(actualSnapshot, prepared)))) {
     throw new Error('Snapshot directory must be separate from the checkout and prepared tree');
   }
-  for (const file of files) {
-    const destination = resolve(snapshot, file);
-    let parent = dirname(destination);
-    while (!existsSync(parent)) parent = dirname(parent);
-    if (!inside(actualSnapshot, resolve(realpathSync(parent), relative(parent, destination)))) {
-      throw new Error(`Snapshot path escapes its directory: ${file}`);
-    }
-    if (existsSync(destination) && !lstatSync(destination).isFile()) throw new Error(`Snapshot target is not a regular file: ${file}`);
+  // A rerun never empties an earlier snapshot, whose leftover files the new inventory would not list;
+  // an empty snapshot also means no copy below lands on a file that is already there.
+  if (existsSync(snapshot) && (!statSync(snapshot).isDirectory() || readdirSync(snapshot).length > 0)) {
+    throw new Error(`Snapshot path is already in use (a file, or a directory holding files): ${portable(snapshot)}; name a new one with --snapshot`);
   }
   const inventory = resolve(snapshot, inventoryName);
-  if (existsSync(inventory) && !lstatSync(inventory).isFile()) throw new Error(`Snapshot target is not a regular file: ${inventoryName}`);
   const sha256 = path => createHash('sha256').update(readFileSync(path)).digest('hex');
   const manifest = files.map(file => {
     const destination = resolve(snapshot, file);
@@ -235,6 +233,10 @@ try {
   const restore = () => files.flatMap(file => [`mkdir -p ${pathQuote(dirname(resolve(repo, file)))}`, `cp ${pathQuote(resolve(snapshot, file))} ${inRepo(file)}`]);
   const lines = ['set -eu', `cd ${pathQuote(repo)}`];
   const human = action => lines.push({ action });
+  // The block copies the snapshot over each carried file, so it first stops on one edited since the snapshot.
+  if (!snapshotOnly) {
+    lines.push(...files.map(file => `cmp -s ${pathQuote(resolve(snapshot, file))} ${inRepo(file)} || { echo ${quote(`changed since the snapshot: ${file}; rerun the script for a new snapshot`)} >&2; exit 1; }`));
+  }
   if (snapshotOnly) {
     lines.push(`git branch ${quote(archive)} ${quote(oldTip)}`);
   } else {
@@ -248,16 +250,17 @@ try {
   human('push');
   lines.push(`git push ${quote(remote)} ${quote(`refs/heads/${archive}:refs/heads/${archive}`)}`);
   if (branchMode) {
+    // Leaving the archive commit removes the ledgers it tracks from the checkout; copy them back at once.
     lines.push('git switch --detach --quiet',
       `git update-ref -m ${quote(`restart: main to ${options['prepared-branch']}`)} refs/heads/main ${preparedTip} ${oldTip}`,
-      'git switch main');
+      'git switch main', ...(snapshotOnly ? [] : restore()));
   } else {
-    lines.push(`git switch --orphan ${quote(restart)}`, `cp -R ${pathQuote(`${prepared}/.`)} .`, 'git add --all',
+    // The ledgers come back before the guard, so a stop leaves them in the checkout and the guard sees them too.
+    lines.push(`git switch --orphan ${quote(restart)}`, `cp -R ${pathQuote(`${prepared}/.`)} .`, ...(snapshotOnly ? [] : restore()), 'git add --all',
       `test -z "$(git ls-files -- ${guarded.map(inRepo).join(' ')})"`);
     human('commit');
     lines.push(`git commit -m ${quote(restartMessage)}`, 'git branch -M main');
   }
-  if (!snapshotOnly) lines.push(...restore());
   human('push');
   lines.push(`git push --force-with-lease=refs/heads/main:${oldTip} ${quote(remote)} main`,
     `git clone --branch main -- ${quote(cloneSource)} ${pathQuote(readback)}`, `cd ${pathQuote(readback)}`, `git checkout ${quote(archive)}`);
