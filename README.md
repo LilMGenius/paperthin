@@ -65,7 +65,7 @@ Pick **one route per agent**; installing two loads every skill twice.
 | 🎨 **[re0-style](./skills/depth/re0-style/SKILL.md)** | Fixes code to match the project's own style, and asks where the project itself does it two ways | model | |
 | ✂️ **[dedash](./skills/depth/dedash/SKILL.md)** | Removes the long dashes an agent sprinkles into sentences, and keeps hyphens, ranges and label dashes | user | |
 | ⸱ **[dedot](./skills/depth/dedot/SKILL.md)** | In Korean text, suggests a comma or a linking word, with a reason, for each middle dot that joins a list | user | ✔ |
-| 🧭 **[readback](./skills/depth/readback/SKILL.md)** | Checks it understood your request before working, and asks only when two readings really differ | model | ✔ |
+| 🧭 **[readback](./skills/depth/readback/SKILL.md)** | Checks it understood your request before working, lists every ask of a long one so none gets lost, and asks only when two readings really differ | model | ✔ |
 | 🏹 **[aim](./skills/depth/aim/SKILL.md)** | Reads the files or text you hand over and suggests what you likely want, so you only confirm | model | ✔ |
 | 📏 **[modelchk](./skills/depth/modelchk/SKILL.md)** | Picks the cheapest model tier and thinking effort that still do the job well | model | ✔ |
 | 🧹 **[elon](./skills/depth/elon/SKILL.md)** | Suggests dropping or deferring requirements and commitments kept only out of habit, with where each came from; never touches rules set from outside | model | ✔ |

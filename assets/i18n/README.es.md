@@ -68,7 +68,7 @@ Elige **una sola ruta por agent**; si instalas dos, cada skill se carga dos vece
 | 🎨 **[re0-style](../../skills/depth/re0-style/SKILL.md)** | Ajusta el código al estilo propio del proyecto y pregunta donde el propio proyecto lo hace de dos maneras | model | |
 | ✂️ **[dedash](../../skills/depth/dedash/SKILL.md)** | Quita las rayas largas que un agent esparce por las frases y conserva guiones, rangos y separadores de etiquetas | user | |
 | ⸱ **[dedot](../../skills/depth/dedot/SKILL.md)** | En textos en coreano, sugiere con su motivo una coma o un conector para cada punto medio que une una enumeración | user | ✔ |
-| 🧭 **[readback](../../skills/depth/readback/SKILL.md)** | Antes de ponerse a trabajar comprueba que entendió tu pedido, y solo pregunta cuando dos lecturas difieren de verdad | model | ✔ |
+| 🧭 **[readback](../../skills/depth/readback/SKILL.md)** | Antes de ponerse a trabajar comprueba que entendió tu pedido, anota por separado cada cosa que pide uno largo para que nada se pierda, y solo pregunta cuando dos lecturas difieren de verdad | model | ✔ |
 | 🏹 **[aim](../../skills/depth/aim/SKILL.md)** | Lee los archivos o el texto que le pasas y propone lo que probablemente buscas, para que solo tengas que confirmarlo | model | ✔ |
 | 📏 **[modelchk](../../skills/depth/modelchk/SKILL.md)** | Elige el nivel de modelo más barato y el esfuerzo de razonamiento justo que aún hacen bien el trabajo | model | ✔ |
 | 🧹 **[elon](../../skills/depth/elon/SKILL.md)** | Propone quitar o aplazar los requisitos y compromisos que solo siguen ahí por costumbre, con el origen de cada uno; nunca toca las normas impuestas desde fuera | model | ✔ |

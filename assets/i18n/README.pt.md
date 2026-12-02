@@ -68,7 +68,7 @@ Escolha **uma rota por agent**; instalar duas carrega cada skill duas vezes.
 | 🎨 **[re0-style](../../skills/depth/re0-style/SKILL.md)** | Ajusta o código ao estilo do próprio projeto e pergunta onde o projeto faz a mesma coisa de dois jeitos | model | |
 | ✂️ **[dedash](../../skills/depth/dedash/SKILL.md)** | Tira os travessões longos que um agent espalha pelas frases e mantém hifens, intervalos e separadores de rótulo | user | |
 | ⸱ **[dedot](../../skills/depth/dedot/SKILL.md)** | Em textos em coreano, sugere com o motivo uma vírgula ou um conectivo para cada ponto médio que une uma enumeração | user | ✔ |
-| 🧭 **[readback](../../skills/depth/readback/SKILL.md)** | Antes de trabalhar, confere se entendeu seu pedido e só pergunta quando duas leituras realmente divergem | model | ✔ |
+| 🧭 **[readback](../../skills/depth/readback/SKILL.md)** | Antes de trabalhar, confere se entendeu seu pedido, anota um por um os itens de um pedido longo para nada se perder e só pergunta quando duas leituras realmente divergem | model | ✔ |
 | 🏹 **[aim](../../skills/depth/aim/SKILL.md)** | Lê os arquivos ou o texto que você entrega e sugere o que você provavelmente quer, para você só confirmar | model | ✔ |
 | 📏 **[modelchk](../../skills/depth/modelchk/SKILL.md)** | Escolhe o nível de modelo mais barato e o esforço de raciocínio que ainda dão conta do trabalho | model | ✔ |
 | 🧹 **[elon](../../skills/depth/elon/SKILL.md)** | Sugere tirar ou adiar requisitos e compromissos que só ficaram por hábito, com a origem de cada um; nunca mexe em regras impostas de fora | model | ✔ |
