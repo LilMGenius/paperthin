@@ -1,5 +1,6 @@
 #!/usr/bin/env node
-// List candidates for a test double, a swallowed failure or a placeholder standing on a real code path, outside the test paths.
+// List candidates for a test double, a swallowed failure, a placeholder or a development default standing on a real code
+// path, outside the test paths.
 // A candidate is a lead for a reader, never a verdict: the skill decides whether it reaches the real path and what it is.
 // Usage: node scan.mjs <paths...> [--test-glob <glob>]... [--json]
 // Exit codes: 0 no candidate; 3 one or more candidates; 2 usage or an unreadable input.
@@ -9,7 +10,7 @@ import { fileURLToPath } from 'node:url';
 import { parseArgs } from 'node:util';
 
 const USAGE = 'usage: node scan.mjs <paths...> [--test-glob <glob>]... [--json]';
-export const KINDS = Object.freeze(['mock-import', 'double-name', 'not-implemented', 'swallow', 'placeholder-return']);
+export const KINDS = Object.freeze(['mock-import', 'double-name', 'not-implemented', 'swallow', 'placeholder-return', 'dev-default']);
 
 export class InputError extends Error {}
 
@@ -61,6 +62,40 @@ const LINE_RULES = [
   ['not-implemented', /\braise\s+NotImplementedError\b|\b(?:throw|panic)\b.*\bnot\s+implemented\b|\b(?:todo|unimplemented)!\s*\(/i],
   ['placeholder-return', /\breturn\b.*\b(?:TODO|FIXME|placeholder)\b/i],
 ];
+
+// A setting read from the environment that falls back to a literal when the deployment leaves it unset: either a call
+// that takes the default as its next argument, or a read followed by ||, ??, ?: or `or`. The name and the literal
+// decide whether the fallback is a development value: a secret given any string, a debug or bypass switch turned on,
+// or a value only a developer's machine or a test account answers to. A read split across lines is left to the reader.
+const QUOTED = String.raw`(?<q>['"\x60])((?:\\.|(?!\k<q>).)*)\k<q>|\b(true|True|1)(?![\w.])`;
+const SETTING_READS = [
+  new RegExp(String.raw`(?:\b[gG]et_?[eE]nv(?:_?[oO]r(?:_?[dD]efault)?)?|\benv|environ\.(?:get|setdefault)|ENV\.fetch|getenv\(\)\.getOrDefault)\s*\(\s*['"\x60]([\w.-]+)['"\x60]\s*,\s*(?:default\s*=\s*)?(?:` + QUOTED + ')', 'g'),
+  new RegExp(String.raw`(?:(?:process\.env|import\.meta\.env|Bun\.env)(?:\.(\w+)|\[\s*['"\x60](\w+)['"\x60]\s*\])|(?:\bENV|\$_ENV|\$_SERVER)\[\s*['"](\w+)['"]\s*\]|(?:\bgetenv|environ\.get|Deno\.env\.get|GetEnvironmentVariable)\s*\(\s*['"](\w+)['"]\s*\))\s*(?:\|\||\?\?|\?:|\bor\b)\s*(?:` + QUOTED + ')', 'g'),
+];
+// The secret word ends the name (API_KEY, SESSION_SECRET), so SORT_KEY, TOKEN_URL or PASSWORD_MIN_LENGTH are not secrets.
+const SECRET_NAME = /(?:^|_)(?:(?:API|SECRET|PRIVATE|ACCESS|SIGNING|ENCRYPTION|MASTER|CLIENT|APP|LICENSE)_?KEY|SECRET|TOKEN|PASSWORD|PASSWD|CREDENTIALS?|SALT|DSN)$/;
+const SWITCH_NAME = /(?:^|_)(?:DEBUG|DEV|INSECURE|SKIP|BYPASS|MOCKS?|FAKE|STUB)(?:_|$)/;
+const DEV_VALUE = /localhost|127\.0\.0\.1|\[::1\]|example\.(?:com|org|net)\b|\b(?:dev|development|test|testing|staging)\b|\b(?:sk|pk|rk|whsec)_test_|change_?me|changeit|\b(?:secret|passw(?:or|0r)d|insecure|dummy|fake|mock|placeholder|x{3,}|your[-_ ]\w+)\b/i;
+const ON = /^(?:true|1|yes|on)$/i;
+const COMMENT = /^\s*(?:\/\/|#|\/?\*|--)/;
+
+function devDefaults(lines, hits) {
+  lines.forEach((line, i) => {
+    if (COMMENT.test(line)) return;
+    for (const re of SETTING_READS) {
+      for (const m of line.matchAll(re)) {
+        const groups = m.slice(1);
+        const name = groups.slice(0, -3).find(Boolean).replace(/([a-z0-9])([A-Z])/g, '$1_$2').replace(/[.-]/g, '_').toUpperCase();
+        const [quoted, text, bare] = groups.slice(-3);
+        const value = quoted ? text : bare;
+        if ((quoted && SECRET_NAME.test(name)) || (SWITCH_NAME.test(name) && ON.test(value)) || DEV_VALUE.test(value)) {
+          hits.push({ line: i + 1, kind: 'dev-default', evidence: line.trim().slice(0, 160) });
+          return;
+        }
+      }
+    }
+  });
+}
 
 function lineOf(starts, index) {
   let lo = 0;
@@ -138,6 +173,7 @@ export function scanText(text, ext) {
   });
   if (ext === '.py') pythonSwallows(lines, hits);
   else braceSwallows(text, starts, lines, hits);
+  devDefaults(lines, hits);
   return hits.sort((a, b) => a.line - b.line || KINDS.indexOf(a.kind) - KINDS.indexOf(b.kind));
 }
 

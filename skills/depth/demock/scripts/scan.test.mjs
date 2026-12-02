@@ -62,6 +62,47 @@ test('a Python except that returns None is a candidate', () => {
   assert.match(run.json().candidates[0].evidence, /except Exception: \.\.\. return None/);
 });
 
+test('a setting that falls back to a development value is a candidate, a production-safe default is not', () => {
+  const root = repo({
+    'src/config.js': [
+      'export const config = {',
+      "  apiKey: process.env.PAYMENT_API_KEY || 'sk_test_123',",
+      "  dbUrl: process.env['DATABASE_URL'] ?? 'postgres://localhost:5432/app',",
+      '  session: process.env.SESSION_SECRET,',
+      '  port: process.env.PORT || 3000,',
+      "  mode: process.env.NODE_ENV || 'production',",
+      "  sortKey: process.env.SORT_KEY || 'name',",
+      "  theme: process.env.THEME || 'hammock',",
+      "  host: headers.getOrDefault('Host', 'localhost'),",
+      "  // old: process.env.API_KEY || 'old',",
+      '};',
+      '',
+    ].join('\n'),
+    'app/settings.py': [
+      'import os',
+      "SECRET_KEY = os.environ.get('SECRET_KEY', 'changeme')",
+      "DEBUG = os.getenv('DEBUG', 'True') == 'True'",
+      'TOKEN = os.getenv("GITHUB_TOKEN") or ""',
+      'MOCKS = os.environ.get("USE_MOCKS") or True',
+      'AUTH = os.environ.get("AUTH_TOKEN", default="dev-token")',
+      "HOST = os.getenv('HOST', '0.0.0.0')",
+      "TIMEOUT = int(os.getenv('TIMEOUT', '30'))",
+      "LEVEL = os.getenv('LOG_LEVEL', 'debug')",
+      "RATIO = float(os.getenv('DEBUG_RATIO', 1.5))",
+      '',
+    ].join('\n'),
+    'src/keys.php': "<?php\n$key = getenv('STRIPE_KEY') ?: 'pk_test_abc';\n$name = getenv('APP_NAME') ?: 'Shop';\n",
+  });
+  const run = cli(root, '.', '--json');
+  assert.equal(run.status, 3);
+  assert.deepEqual(found(run), [
+    'app/settings.py:2:dev-default', 'app/settings.py:3:dev-default', 'app/settings.py:4:dev-default',
+    'app/settings.py:5:dev-default', 'app/settings.py:6:dev-default',
+    'src/config.js:2:dev-default', 'src/config.js:3:dev-default', 'src/keys.php:2:dev-default',
+  ]);
+  assert.match(run.json().candidates[0].evidence, /SECRET_KEY.*changeme/);
+});
+
 test('--test-glob adds a test path the default conventions miss', () => {
   const root = repo({ 'qa/notify.js': "jest.mock('./mailer');\n" });
   assert.equal(cli(root, '.').status, 3);
