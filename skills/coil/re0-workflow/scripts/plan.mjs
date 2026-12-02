@@ -73,6 +73,16 @@ const can = (step, type) => typesOf(step).includes(type);
 const runs = (step) => can(step, 'invoke-model-skill') || can(step, 'session-step');
 // A step that writes content and is not itself the closing sip; a pipeline whose members include sip closes its own writes.
 const writer = (step) => step.writes === true && step.target !== 'sip' && !(step.members || []).includes('sip');
+// The writes a closing sip covers: those before it in its stretch, where an expected handoff opens a new stretch holding the human's write.
+function covered(steps, sip) {
+  let pool = [];
+  for (const s of steps) {
+    if (s === sip) return pool;
+    if (typesOf(s)[0] === 'user-handoff') pool = writer(s) ? [s] : [];
+    else if (writer(s)) pool.push(s);
+  }
+  return [];
+}
 
 function shape(plan, add) {
   if (!READBACKS.includes(plan.readback)) add('readback', 'readback', 'readback must be one of ' + READBACKS.join(', ') + ': how the intent was read before planning');
@@ -200,15 +210,7 @@ export function checkPlan(plan) {
   }
 
   // A closing sip still runs while any write before it in its stretch can run.
-  const live = (sip) => {
-    let pool = [];
-    for (const s of steps) {
-      if (can(s, 'user-handoff')) pool = writer(s) ? [s] : [];
-      else if (s === sip) return pool.length > 0;
-      else if (runs(s) && writer(s)) pool.push(s);
-    }
-    return false;
-  };
+  const live = (sip) => covered(steps, sip).some((w) => runs(w) || can(w, 'user-handoff'));
   for (const s of steps) {
     const where = String(s.id);
     if (SELF.has(s.target)) add('self', where, 'targets ' + s.target + ', which would route back into this router');
@@ -300,6 +302,8 @@ export function checkReport(plan) {
   const byId = new Map(steps.map((s) => [s.id, s]));
   const stopped = new Set(['waiting', 'handed-off', 'failed']);
   const started = steps.filter((s) => ['ran', 'returned', 'failed', 'handed-off'].includes(s.outcome));
+  // A closing sip still runs when any write in its stretch ran, so a write skipped at run time takes nothing from it.
+  const tasting = (sip) => covered(steps, sip).some((w) => ['ran', 'returned'].includes(w.outcome));
   for (const s of steps) {
     const where = String(s.id);
     if (!OUTCOMES.includes(s.outcome)) add('outcome', where, 'outcome must be one of ' + OUTCOMES.join(', '));
@@ -309,7 +313,7 @@ export function checkReport(plan) {
     if (!can(s, 'user-handoff') && ['returned', 'handed-off'].includes(s.outcome)) add('outcome', where, 'outcome ' + s.outcome + ' belongs to a user-handoff');
     if (['ran', 'returned'].includes(s.outcome)) {
       for (const p of Array.isArray(s.predecessors) ? s.predecessors : []) if (stopped.has(byId.get(p)?.outcome)) add('order', where, 'ran after ' + p + ', where the run had stopped');
-      for (const p of Array.isArray(s.predecessors) ? s.predecessors : []) if (byId.get(p)?.outcome === 'skipped' && byId.get(p).added === undefined) add('order', where, 'ran though its predecessor ' + p + ' was skipped; a dependent of a skip is skipped too');
+      if (!(s.added === 'sip' && tasting(s))) for (const p of Array.isArray(s.predecessors) ? s.predecessors : []) if (byId.get(p)?.outcome === 'skipped' && byId.get(p).added === undefined) add('order', where, 'ran though its predecessor ' + p + ' was skipped; a dependent of a skip is skipped too');
     }
   }
   const stops = steps.filter((s) => s.outcome === 'handed-off' || s.outcome === 'failed');
