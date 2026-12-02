@@ -184,6 +184,15 @@ test('--fix leaves the topics alone when the manifests carry no keywords', () =>
   assert.ok(calls[0].includes('--description'));
 });
 
+test('--fix writes nothing while the manifests disagree', () => {
+  const calls = [];
+  const run = (cmd, args) => { calls.push(args); return { status: 0, stdout: '' }; };
+  const s = goodHost(); s.kind = 'library'; s.description = 'Old.';
+  s.manifests = { 'package.json': { description: 'A useful tool.', keywords: ['tool'] }, '.claude-plugin/plugin.json': { description: 'Another tool.' } };
+  assert.deepEqual(fixHost('owner/repo', s, run), []);
+  assert.equal(calls.length, 0, 'the source must agree with itself before it is projected');
+});
+
 test('manifests that disagree fail before anything is projected', () => {
   const s = goodHost(); s.kind = 'library';
   s.manifests = { 'package.json': { description: 'A useful tool.', keywords: ['tool', 'codex'] }, '.codex-plugin/plugin.json': { description: 'A different tool.', keywords: ['tool'] } };
