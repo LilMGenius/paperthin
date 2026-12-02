@@ -133,6 +133,10 @@ export function readManifests(name, run = spawnSync) {
 
 // Write the About the manifests imply; returns the gh commands it ran.
 export function fixHost(name, surface, run = spawnSync) {
+  // Manifests that disagree are no source yet: the audit names the disagreement, and nothing is written until it is fixed.
+  const disagreements = [];
+  manifestFindings(surface.manifests || {}, (id) => disagreements.push(id));
+  if (disagreements.length) return [];
   const want = projectHost(surface.manifests, surface.kind);
   const args = ['repo', 'edit', name];
   if (want.description && want.description !== surface.description) args.push('--description', want.description);
