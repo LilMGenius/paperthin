@@ -45,6 +45,25 @@ test('a filled table with every verdict passes', () => {
   assert.equal(run.json().rows, 5);
 });
 
+test('a revision writes the less dumb requirement and rests on a source that was found', () => {
+  assert.equal(cli(table('| response time | the release | the owner, by name | yes | users wait less | the load test | low | revise | 500 ms at the median, not 100 ms at every request |')).status, 0);
+  assert.equal(cli(table('| response time | the release | the owner, by name | yes | users wait less | the load test | low | revise + automate | 500 ms at the median; a check measures it |')).status, 0);
+  const unknown = cli(table('| response time | the release | no one found | unknown | users wait less | the load test | low | revise | 500 ms at the median |'), '--json');
+  assert.equal(unknown.status, 1);
+  assert.match(unknown.json().problems[0].message, /unknown source/);
+  const bare = cli(table('| response time | the release | the owner, by name | yes | users wait less | the load test | low | revise |  |'), '--json');
+  assert.equal(bare.status, 1);
+  assert.match(bare.json().problems[0].message, /Reason/);
+});
+
+test('a revision drops part of what was asked, so it names what that part orphans and what restoring it costs', () => {
+  const run = cli(table('| response time | the release | the owner, by name | yes | users wait less |  |  | revise + automate | 500 ms at the median |'), '--json');
+  assert.equal(run.status, 1);
+  const messages = run.json().problems.map((p) => p.message).join('\n');
+  assert.match(messages, /Orphans/);
+  assert.match(messages, /Re-add/);
+});
+
 test('a removal whose source does not hold is fine, one whose source is unknown fails', () => {
   const run = cli(table('| retry loop | the release | no one found | unknown | speed | none | low | remove | looks unused |'), '--json');
   assert.equal(run.status, 1);

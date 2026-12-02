@@ -9,9 +9,9 @@ import { parseArgs } from 'node:util';
 
 const USAGE = 'usage: node table.mjs <file> [--json]';
 export const COLUMNS = ['Item', 'Serves', 'Source', 'Holds', 'Bought', 'Orphans', 'Re-add', 'Verdict', 'Reason'];
-export const VERDICTS = ['keep', 'mandated', 'remove', 'defer', 'simplify', 'accelerate', 'automate', 'ask', 'stopped'];
-// A kept item may carry several of these proposals at once, joined by +, each approved on its own.
-const COMBINABLE = ['simplify', 'accelerate', 'automate'];
+export const VERDICTS = ['keep', 'mandated', 'revise', 'remove', 'defer', 'simplify', 'accelerate', 'automate', 'ask', 'stopped'];
+// An item that stays may carry several of these proposals at once, joined by +, each approved on its own.
+const COMBINABLE = ['revise', 'simplify', 'accelerate', 'automate'];
 const HOLDS = ['yes', 'no', 'unknown'];
 const DATE = /\b\d{4}-\d{2}-\d{2}\b/;
 
@@ -60,6 +60,7 @@ export function checkRow(row) {
   } else if (!VERDICTS.includes(verdict)) problems.push('verdict "' + row.Verdict + '" is not one of ' + VERDICTS.join(', '));
   if (!HOLDS.includes(holds)) problems.push('Holds must be yes, no or unknown');
   if (verdict === 'remove' && holds === 'unknown') problems.push('a removal with an unknown source is an owner question: make the verdict ask');
+  if (verdicts.includes('revise') && holds === 'unknown') problems.push('a revision with an unknown source is an owner question: make the verdict ask');
   need('Item');
   need('Serves', 'name the goal or parent need the item serves');
   need('Source', 'name the person who gave it, or say no one was found');
@@ -68,7 +69,11 @@ export function checkRow(row) {
     need('Orphans', 'list what depends on the item, or write none');
     need('Re-add', 'say what putting it back would cost');
   }
-  need('Reason', verdict === 'ask' ? 'write the question for the owner' : '');
+  if (verdicts.includes('revise')) {
+    need('Orphans', 'list what depends on the part the revision drops, or write none');
+    need('Re-add', 'say what restoring the dropped part would cost');
+  }
+  need('Reason', verdict === 'ask' ? 'write the question for the owner' : verdicts.includes('revise') ? 'write the less dumb requirement' : '');
   if (verdict === 'defer' && row.Reason && !DATE.test(row.Reason)) problems.push('a deferral names its resume or stop condition with a date (YYYY-MM-DD) in Reason');
   return problems;
 }
