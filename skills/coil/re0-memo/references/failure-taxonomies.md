@@ -8,7 +8,7 @@ The seed is the memo's classes at the rung step 5 left them, one line each, writ
 
 ## Sources
 
-Name the breakdowns that would settle which failures the field knows, in this trust order, and save at least one:
+Name the breakdowns that would settle which failures the field knows, in this trust order, and fetch at least one:
 
 | Kind | What it is | Example for a lesson about handing work to another actor |
 | --- | --- | --- |
@@ -18,7 +18,7 @@ Name the breakdowns that would settle which failures the field knows, in this tr
 | `changelog` | release notes of the tool or platform the work runs on | the platform's notes on what a token or role may and may not do |
 | `community` | the field's own forum, read as dated snapshots | recurring questions about what an automated account cannot do |
 
-Each source is saved beside the memo as a plain-text file headed with its URL, the time it was fetched and the status the server answered, so a later reader can open what the ruling cites. A source that cannot be fetched is replaced by another of its kind or named in the memo as missing; a remembered taxonomy is a lead to fetch, never a source.
+Each fetched source is saved where the memo is and named the way the memo is, so the project keeps it out of what it ships: the part that lists its failure classes, extracted as plain text and headed with its URL, the time it was fetched and the status the server answered, so a later reader can open what a ruling cites. The raw download (a page, a PDF, a data file) is read and never kept. A source that cannot be fetched is replaced by another of its kind or named in the memo as missing; a remembered taxonomy is a lead to fetch, never a source. When no source can be fetched at all, the check still counts as ran: the memo names each source it tried as missing with the status it got, and every memo class stays the cycle's own reading.
 
 ## Compare
 
