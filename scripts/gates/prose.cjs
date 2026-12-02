@@ -2,7 +2,7 @@
 // Line rules over tracked text: no em-dash, no in-sentence dash in the READMEs and brand surfaces, one spelling of the skills CLI, generic examples in durable docs, backticked names that resolve, and the install command every README copies.
 const path = require('node:path');
 const { listFiles, read, problem } = require('./repo.cjs');
-const { indexRows } = require('./catalog.cjs');
+const { indexRows, retiredNames, UPGRADE } = require('./catalog.cjs');
 // dedash owns the one classifier of em and en dashes by slot; the gate loads it rather than keeping a second copy.
 const { findText, isProse } = require(path.join(__dirname, '..', '..', 'skills', 'depth', 'dedash', 'scripts', 'find.mjs'));
 
@@ -27,6 +27,8 @@ function durable(file) {
 function check(root) {
   const problems = [];
   const shipped = new Set(listFiles(root, 'skills').filter((file) => file.endsWith('/SKILL.md')).map((file) => file.split('/').at(-2)));
+  // A name re0-upgrade's Deprecations retire was a skill once; the catalog gate owns where it may still appear.
+  const retired = new Set(retiredNames(read(root, UPGRADE)));
   for (const file of listFiles(root, ...EM_DASH_SCOPE)) {
     read(root, file).split('\n').forEach((line, i) => {
       if (line.includes('\u2014')) problems.push(problem(file, i + 1, 'em-dash; rewrite the sentence with the punctuation it wants'));
@@ -43,7 +45,7 @@ function check(root) {
     read(root, file).split('\n').forEach((line, i) => {
       if (/npx skills(?!@latest)\b/.test(line)) problems.push(problem(file, i + 1, 'spell the CLI npx skills@latest'));
       for (const [, token] of line.matchAll(/\x60([a-z][a-z0-9-]*[a-z0-9])\x60/g)) {
-        const near = !shipped.has(token) && token.includes('-') && [...shipped].find((name) => token.startsWith(name + '-') || token.endsWith('-' + name));
+        const near = !shipped.has(token) && !retired.has(token) && token.includes('-') && [...shipped].find((name) => token.startsWith(name + '-') || token.endsWith('-' + name));
         if (near) problems.push(problem(file, i + 1, '\x60' + token + '\x60 is one affix from the skill ' + near + ' but names no skill; rename or remove it'));
       }
       if (!durable(file)) return;

@@ -55,6 +55,12 @@ test('a backticked name one affix from a skill fails in a tracked file, never in
   assert.deepEqual(run(t, { 'TODO.local.md': 'next: \x60foo-next\x60\n' }), []);
 });
 
+test('a retired name in its own Deprecations row is no near-miss of a skill', (t) => {
+  const row = edit('skills/breadth/re0-upgrade/SKILL.md', (body) => body.replace('| \x60bar\x60 | \x60foo\x60 | 0.1.0 |', '| \x60bar\x60 | \x60foo\x60 | 0.1.0 |\n| \x60foo-old\x60 | retired | 0.2.0 |'));
+  assert.deepEqual(run(t, row), []);
+});
+
+
 test('a real PR number, handle or SHA in a durable doc fails, and the generic form passes', (t) => {
   const line = (text) => edit('skills/depth/foo/SKILL.md', (body) => body + text + '\n');
   assert.match(run(t, line('Fixed in (#42, @octocat).')).join(), /\(#42 is a real PR or issue number/);

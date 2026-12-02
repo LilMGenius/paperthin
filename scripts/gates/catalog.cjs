@@ -125,5 +125,5 @@ function checkInvoker(readme, rows, invocation, problems) {
   }
 }
 
-module.exports = { check, indexRows };
+module.exports = { check, indexRows, retiredNames, UPGRADE };
 
