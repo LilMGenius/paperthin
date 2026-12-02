@@ -34,9 +34,9 @@ function cli(...args) {
 }
 
 const keep = '| export step | the release | the owner, by name | yes | users get files | the import step | high | keep | still needed |';
-const mandated = '| licence notice | the release | the licence | yes | legal use | none | n/a | mandated | the licence requires it |';
+const mandated = '| licence notice | the release | the licence, enforced by its licensor | yes | legal use | none | n/a | mandated | the licence requires it |';
 const remove = '| legacy flag | the release | a past maintainer, gone | no | nothing now | none | low, one line | remove | no caller reads it |';
-const defer = '| second format | the release | the owner, by name | yes | reach | the docs page | medium | defer | resume when a user asks, else stop on 2026-12-01 |';
+const defer = '| second format | the release | the owner, by name | yes | reach | the docs page | medium | defer | resume on 2026-12-01 if a user asked for it; stop when the old format is retired |';
 const ask = '| retry loop | the release | no one found | unknown |  |  |  | ask | who asked for three retries? |';
 
 test('a filled table with every verdict passes', () => {
@@ -63,6 +63,43 @@ test('a deferral without a date fails', () => {
   const run = cli(table('| second format | the release | the owner, by name | yes | reach | the docs page | medium | defer | later |'), '--json');
   assert.equal(run.status, 1);
   assert.match(run.json().problems[0].message, /date/);
+});
+
+test('a deferral writes a dated resume condition and a stop condition, with dates that exist', () => {
+  const row = (reason) => '| second format | the release | the owner, by name | yes | reach | the docs page | medium | defer | ' + reason + ' |';
+  const messages = (reason) => {
+    const run = cli(table(row(reason)), '--json');
+    assert.equal(run.status, 1, reason);
+    return run.json().problems.map((p) => p.message).join('\n');
+  };
+  assert.match(messages('resume on 2026-99-99; stop when the old format is retired'), /does not exist: 2026-99-99/);
+  assert.match(messages('resume on 2026-02-31; stop on 2026-06-01'), /does not exist: 2026-02-31/);
+  assert.match(messages('resume on 2026-12-01 if a user asked for it'), /stop condition/);
+  assert.match(messages('resume when a user asks, else stop on 2026-12-01'), /resume condition with a date/);
+  assert.equal(cli(table(row('stop when the old format is retired; resume on 2026-12-01 if a user asked'))).status, 0);
+  assert.equal(cli(table(row('resume on 2026-12-01 if a user asked; it stops when the old format is retired'))).status, 0);
+});
+
+test('a deferral on an unknown source and a mandate whose force is unknown are owner questions', () => {
+  const deferred = cli(table('| second format | the release | no one found | unknown | reach | the docs page | medium | defer | resume on 2026-12-01; stop when retired |'), '--json');
+  assert.equal(deferred.status, 1);
+  assert.match(deferred.json().problems[0].message, /make the verdict ask/);
+  const mandate = cli(table('| licence notice | the release | the licence, enforced by its licensor | unknown | legal use | none | n/a | mandated | the licence may have lapsed |'), '--json');
+  assert.equal(mandate.status, 1);
+  assert.match(mandate.json().problems[0].message, /make the verdict ask/);
+  assert.equal(cli(table('| second format | the release | the owner, by name | yes | reach | the docs page | medium | defer | resumes on 2026-12-01; stops when retired |')).status, 0);
+});
+
+test('a mandated row whose constraint is no longer in force fails', () => {
+  const run = cli(table('| licence notice | the release | the licence, enforced by its licensor | no | legal use | none | n/a | mandated | the licence lapsed |'), '--json');
+  assert.equal(run.status, 1);
+  assert.match(run.json().problems[0].message, /no longer in force/);
+});
+
+test('an empty Source is pointed at a person or a confirmed absence', () => {
+  const run = cli(table('| legacy flag | the release |  | no | nothing now | none | low | remove | no caller reads it |'), '--json');
+  assert.equal(run.status, 1);
+  assert.match(run.json().problems[0].message, /none found and where it was searched/);
 });
 
 test('a verdict outside the set and a row with no goal fail', () => {
@@ -92,6 +129,12 @@ test('one row may carry several of simplify, accelerate and automate, never one 
   const run = cli(table('| export step | the release | the owner, by name | yes | users get files | none | high | remove + automate | gone |'), '--json');
   assert.equal(run.status, 1);
   assert.match(run.json().problems[0].message, /stands alone/);
+});
+
+test('keep joined to an improvement fails and names the verdict to write instead', () => {
+  const run = cli(table('| export step | the release | the owner, by name | yes | users get files | none | high | keep + simplify | one pass |'), '--json');
+  assert.equal(run.status, 1);
+  assert.match(run.json().problems[0].message, /write simplify alone/);
 });
 
 test('an automation names the rung of the form ladder it takes', () => {

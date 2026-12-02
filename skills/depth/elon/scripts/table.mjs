@@ -13,7 +13,8 @@ export const VERDICTS = ['keep', 'mandated', 'remove', 'defer', 'simplify', 'acc
 // A kept item may carry several of these proposals at once, joined by +, each approved on its own.
 const COMBINABLE = ['simplify', 'accelerate', 'automate'];
 const HOLDS = ['yes', 'no', 'unknown'];
-const DATE = /\b\d{4}-\d{2}-\d{2}\b/;
+const DATE = /\b\d{4}-\d{2}-\d{2}\b/g;
+const exists = (day) => !Number.isNaN(Date.parse(day + 'T00:00:00Z')) && new Date(day + 'T00:00:00Z').toISOString().startsWith(day);
 // The form ladder, lightest first; a checklist is a table and a skill is a tool.
 const RUNG = /\b(sentence|table|checklist|script|tool|skill)s?\b/i;
 
@@ -43,6 +44,19 @@ export function findTable(text) {
   return null;
 }
 
+// A deferral's Reason writes resume with its condition and a date, and stop with the signal or date that drops it for good.
+// The resume clause runs from the word resume to the next stop, so a stop date never stands in for the resume date.
+export function checkDefer(reason) {
+  const problems = [];
+  const missing = (reason.match(DATE) ?? []).filter((day) => !exists(day));
+  if (missing.length) problems.push('a deferral date does not exist: ' + missing.join(', '));
+  const at = reason.search(/\bresumes?\b/i);
+  const resume = at < 0 ? '' : reason.slice(at).split(/\bstops?\b/i)[0];
+  if (!(resume.match(DATE) ?? []).length) problems.push('a deferral writes its resume condition with a date in Reason: resume ... YYYY-MM-DD');
+  if (!/\bstops?\b/i.test(reason)) problems.push('a deferral writes its stop condition in Reason: stop ... (the signal or date that drops it for good)');
+  return problems;
+}
+
 export function checkRow(row) {
   const problems = [];
   const verdicts = row.Verdict.toLowerCase().split('+').map((v) => v.trim()).filter(Boolean);
@@ -58,20 +72,23 @@ export function checkRow(row) {
   }
   if (verdict === 'several') {
     const alone = verdicts.filter((v) => !COMBINABLE.includes(v));
-    if (alone.length) problems.push('verdict "' + row.Verdict + '" joins ' + alone.join(', ') + ', which stands alone; only ' + COMBINABLE.join(', ') + ' combine with +');
+    const kept = verdicts.filter((v) => COMBINABLE.includes(v)).join(' + ');
+    if (alone.length) problems.push('verdict "' + row.Verdict + '" joins ' + alone.join(', ') + ', which stands alone; only ' + COMBINABLE.join(', ') + ' combine with +' + (alone.includes('keep') && kept ? '; a kept item that gets an improvement takes it as its verdict, so write ' + kept + ' alone' : ''));
   } else if (!VERDICTS.includes(verdict)) problems.push('verdict "' + row.Verdict + '" is not one of ' + VERDICTS.join(', '));
   if (!HOLDS.includes(holds)) problems.push('Holds must be yes, no or unknown');
-  if (verdict === 'remove' && holds === 'unknown') problems.push('a removal with an unknown source is an owner question: make the verdict ask');
+  if ((verdict === 'remove' || verdict === 'defer') && holds === 'unknown') problems.push('a ' + (verdict === 'remove' ? 'removal' : 'deferral') + ' with an unknown source is an owner question: make the verdict ask');
+  if (verdict === 'mandated' && holds === 'unknown') problems.push('a constraint whose force is unknown is an uncertain mandate: make the verdict ask');
+  if (verdict === 'mandated' && holds === 'no') problems.push('a constraint no longer in force is not mandated: judge the item like any other');
   need('Item');
   need('Serves', 'name the goal or parent need the item serves');
-  need('Source', 'name the person who gave it, or say no one was found');
+  need('Source', 'name the person who gave it, or write none found and where it was searched');
   if (verdict !== 'ask') need('Bought', 'say what the item buys, or that it buys nothing now');
   if (verdict === 'remove' || verdict === 'defer') {
     need('Orphans', 'list what depends on the item, or write none');
     need('Re-add', 'say what putting it back would cost');
   }
   need('Reason', verdict === 'ask' ? 'write the question for the owner' : '');
-  if (verdict === 'defer' && row.Reason && !DATE.test(row.Reason)) problems.push('a deferral names its resume or stop condition with a date (YYYY-MM-DD) in Reason');
+  if (verdict === 'defer' && row.Reason) problems.push(...checkDefer(row.Reason));
   if (verdicts.includes('automate') && row.Reason && !RUNG.test(row.Reason)) problems.push('an automation names its rung in Reason: sentence, table, script or tool');
   return problems;
 }
