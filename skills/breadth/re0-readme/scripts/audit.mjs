@@ -2,7 +2,7 @@
 // Report the lines of a repository's README.md written for an agent, the lines of its AGENTS.md written for a person, and
 // the manifests (package.json, plugin and marketplace files, agents/openai.yaml) whose names or addresses disagree.
 // The rules are one table with stable ids; every matching rule is reported, sorted by file, line and id.
-// Usage: node audit.mjs [<repo-root>] [--kind app|cli|library|skills] [--loop-dir <name>]... [--host <owner/repo>] [--strict] [--json] [--rules]
+// Usage: node audit.mjs [<repo-root>] [--kind app|cli|library|skills] [--loop-dir <name>]... [--host <owner/repo> [--fix]] [--strict] [--json] [--rules]
 // Exit codes: 0 no fail finding; 1 a fail finding, any finding under --strict, or no AGENTS.md; 2 usage or an unreadable input.
 import { spawnSync } from 'node:child_process';
 import { existsSync, readFileSync, readdirSync, realpathSync, statSync } from 'node:fs';
@@ -11,7 +11,7 @@ import { fileURLToPath } from 'node:url';
 import { parseArgs } from 'node:util';
 
 export const KINDS = Object.freeze(['app', 'cli', 'library', 'skills']);
-const USAGE = 'usage: node audit.mjs [<repo-root>] [--kind ' + KINDS.join('|') + '] [--loop-dir <name>]... [--host <owner/repo>] [--strict] [--json] [--rules]';
+const USAGE = 'usage: node audit.mjs [<repo-root>] [--kind ' + KINDS.join('|') + '] [--loop-dir <name>]... [--host <owner/repo> [--fix]] [--strict] [--json] [--rules]';
 
 export class InputError extends Error {}
 
@@ -67,7 +67,84 @@ function dimensions(b) {
   return null;
 }
 
-export function auditHost(surface, { strict = false } = {}) {
+
+// The files whose fields a host shows on the repository page, in the order a field is taken from.
+export const HOST_MANIFESTS = ['package.json', '.claude-plugin/plugin.json', '.claude-plugin/marketplace.json', '.codex-plugin/plugin.json', '.cursor-plugin/plugin.json'];
+// A topic every repository of a kind carries, whatever its keywords say.
+const KIND_TOPICS = { skills: ['agent-skills'], cli: ['cli'], library: [], app: [] };
+
+// GitHub's topic rules: lowercase letters, digits and hyphens, at most 50 characters.
+export const toTopic = (word) => String(word).toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '');
+
+// The About a repository's manifests imply: the description and homepage of the first manifest that states one,
+// and the keywords of every manifest as topics, with the kind's fixed topics, in first-seen order.
+export function projectHost(manifests, kind) {
+  const present = HOST_MANIFESTS.filter((f) => manifests[f]);
+  const first = (key) => present.map((f) => manifests[f][key]).find((v) => typeof v === 'string' && v.trim()) || '';
+  const topics = [];
+  for (const word of [...(KIND_TOPICS[kind] || []), ...present.flatMap((f) => manifests[f].keywords || [])]) {
+    const topic = toTopic(word);
+    if (topic && topic.length <= 50 && !topics.includes(topic)) topics.push(topic);
+  }
+  return { description: first('description'), topics, homepage: first('homepage') };
+}
+
+// Manifests that disagree with each other: a description that is neither the first one nor its long form, and a
+// keyword one manifest carries that another keyword-carrying manifest lacks.
+function manifestFindings(manifests, add) {
+  const present = HOST_MANIFESTS.filter((f) => manifests[f]);
+  const pkg = manifests['package.json'] || {};
+  const lead = present.map((f) => manifests[f].description).find((v) => typeof v === 'string' && v.trim());
+  for (const f of present) {
+    const d = manifests[f].description;
+    if (typeof d === 'string' && d !== lead && d !== pkg.longDescription) add('M1', 'Manifests disagree on the description: ' + f, 'fail');
+  }
+  const withKeywords = present.filter((f) => Array.isArray(manifests[f].keywords));
+  const all = [...new Set(withKeywords.flatMap((f) => manifests[f].keywords.map(toTopic)))];
+  for (const f of withKeywords) {
+    const own = new Set(manifests[f].keywords.map(toTopic));
+    const lacks = all.filter((k) => !own.has(k));
+    if (lacks.length) add('M1', 'Manifests disagree on keywords: ' + f + ' lacks ' + lacks.join(', '), 'fail');
+  }
+  if (all.length > 20) add('M2', 'More than 20 keywords: GitHub keeps 20 topics, so trim the manifests', 'fail');
+}
+
+// The repository's own GitHub page is no homepage.
+const selfPage = (url, name) => !url || new RegExp('^https://github\\.com/' + name.replace(/[.]/g, '\\.') + '(/|#|$)', 'i').test(url);
+
+// Read the manifests the host would show from, through the same gh login; a file the repository lacks is absent.
+export function readManifests(name, run = spawnSync) {
+  const manifests = {};
+  for (const file of HOST_MANIFESTS) {
+    const result = run('gh', ['api', 'repos/' + name + '/contents/' + file], { encoding: 'utf8' });
+    if (result.status !== 0) continue;
+    try {
+      const body = JSON.parse(result.stdout);
+      manifests[file] = JSON.parse(Buffer.from(body.content, 'base64').toString('utf8'));
+    } catch { throw new InputError(file + ' does not parse'); }
+  }
+  const skills = run('gh', ['api', 'repos/' + name + '/contents/skills'], { encoding: 'utf8' });
+  const pkg = manifests['package.json'];
+  const kind = skills.status === 0 ? 'skills' : pkg?.bin ? 'cli' : pkg ? 'library' : 'app';
+  return { manifests, kind };
+}
+
+// Write the About the manifests imply; returns the gh commands it ran.
+export function fixHost(name, surface, run = spawnSync) {
+  const want = projectHost(surface.manifests, surface.kind);
+  const args = ['repo', 'edit', name];
+  if (want.description && want.description !== surface.description) args.push('--description', want.description);
+  if (want.homepage && !selfPage(want.homepage, name) && want.homepage !== surface.homepage) args.push('--homepage', want.homepage);
+  for (const t of want.topics.filter((t) => !surface.topics.includes(t))) args.push('--add-topic', t);
+  for (const t of surface.topics.filter((t) => !want.topics.includes(t))) args.push('--remove-topic', t);
+  if (args.length === 3) return [];
+  const result = run('gh', args, { encoding: 'utf8' });
+  if (result.status !== 0) throw new InputError('gh repo edit failed: ' + (result.stderr || 'unknown error'));
+  return [args.join(' ')];
+}
+
+
+export function auditHost(surface, { strict = false, name = '' } = {}) {
   const findings = [];
   const options = [];
   // A review finding asks a person to compare two values; a fail finding is a value the repository's page lacks.
@@ -80,12 +157,21 @@ export function auditHost(surface, { strict = false } = {}) {
   const sentences = (text) => text.match(/[^.!?]*[.!?]+(?=\s|$)/g)?.map(s => s.trim()) || [text];
   const count = sentences(surface.description || '').length;
   const sentence = sentences(opening).slice(0, count).join(' ') || opening;
-  if (!surface.description?.trim()) add('H9', 'Description missing: write it from the README opening', 'fail');
+  const manifests = surface.manifests || {};
+  const want = HOST_MANIFESTS.some((f) => manifests[f]) ? projectHost(manifests, surface.kind) : null;
+  if (want) manifestFindings(manifests, add);
+  if (!surface.description?.trim()) add('H9', 'Description missing: ' + (want?.description ? 'write the manifest description' : 'write it from the README opening'), 'fail');
+  else if (want?.description && surface.description !== want.description) add('H11', 'Description differs from the manifest description: ' + want.description, 'fail');
   else if (surface.description !== sentence) add('H1', 'Review description against README opening and claims');
-  if (!surface.topics.length) add('H10', 'Topics missing: add them from what the README says the repository is', 'fail');
+  if (want?.topics.length) {
+    const missing = want.topics.filter((t) => !surface.topics.includes(t));
+    const extra = surface.topics.filter((t) => !want.topics.includes(t));
+    if (missing.length || extra.length) add('H12', 'Topics differ from the manifests\' keywords:' + (missing.length ? ' missing ' + missing.join(', ') : '') + (extra.length ? (missing.length ? ';' : '') + ' extra ' + extra.join(', ') : ''), 'fail');
+  } else if (!surface.topics.length) add('H10', 'Topics missing: add keywords to the manifests, or topics from what the README says the repository is', 'fail');
+  if (want?.homepage && !selfPage(want.homepage, name) && surface.homepage !== want.homepage) add('H13', 'Homepage differs from the manifest homepage: ' + want.homepage, 'fail');
   if (surface.topics.some(t => !/^[a-z0-9-]+$/.test(t) || t.length > 50)) add('H2', 'Invalid topic');
   if (surface.topics.length > 20) add('H3', 'More than 20 topics');
-  if (!surface.homepage) add('H4', 'Homepage missing');
+  if (!surface.homepage && !(want?.homepage && !selfPage(want.homepage, name))) add('H4', 'Homepage missing');
   if (!surface.customPreview) offer('H5', 'Optional: a custom social preview replaces the default card, which shows live stars, forks and contributors; upload one only if the image is worth more than those counts');
   const missing = COMMUNITY.filter(k => !surface.community[k]);
   if (missing.length) add('H6', 'Community profile gaps: ' + missing.join(', '));
@@ -375,7 +461,7 @@ export function main(argv) {
   try {
     ({ values, positionals } = parseArgs({ args: argv, allowPositionals: true, options: {
       host: { type: 'string' }, kind: { type: 'string' }, 'loop-dir': { type: 'string', multiple: true, default: [] },
-      strict: { type: 'boolean' }, json: { type: 'boolean' }, rules: { type: 'boolean' }, help: { type: 'boolean' },
+      strict: { type: 'boolean' }, fix: { type: 'boolean' }, json: { type: 'boolean' }, rules: { type: 'boolean' }, help: { type: 'boolean' },
     } }));
   } catch (error) {
     if (error instanceof TypeError) {
@@ -394,7 +480,13 @@ export function main(argv) {
       return 2;
     }
     try {
-      const result = auditHost(readHost(values.host), { strict: values.strict });
+      const read = () => Object.assign(readHost(values.host), readManifests(values.host));
+      let surface = read();
+      // --fix writes the About the manifests imply, then audits what the host serves after the write.
+      const ran = values.fix ? fixHost(values.host, surface) : [];
+      if (ran.length) surface = read();
+      for (const line of ran) console.log('wrote gh ' + line);
+      const result = auditHost(surface, { strict: values.strict, name: values.host });
       console.log(values.json ? JSON.stringify(result) : [...result.findings.map(f => (f.sev === 'fail' ? 'FAIL ' : '') + f.id + ' ' + f.text), ...result.options.map(o => 'option ' + o.id + ' ' + o.text)].join('\n') || 'HOST GREEN');
       return result.ok ? 0 : 1;
     } catch (error) {

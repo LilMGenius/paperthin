@@ -5,7 +5,7 @@ import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
-import { audit, detectKind, auditHost, readHost, InputError } from './audit.mjs';
+import { audit, detectKind, auditHost, readHost, projectHost, InputError } from './audit.mjs';
 
 const here = dirname(fileURLToPath(import.meta.url));
 
@@ -157,6 +157,42 @@ test('an empty description or no topics on a repository with a README fails the 
   assert.equal(auditHost(review).ok, true, 'a description that disagrees is a review finding, red only under strict');
   assert.equal(auditHost(review, { strict: true }).ok, false);
 });
+test('the hosted surface is the projection of the manifests: description, topics and homepage', () => {
+  const manifests = { 'package.json': { description: 'A useful tool.', keywords: ['Agent Skills', 'codex', 'tool'], homepage: 'https://example.com' }, '.claude-plugin/plugin.json': { description: 'A useful tool.', keywords: ['codex', 'agent-skills', 'tool'] } };
+  const s = goodHost(); s.manifests = manifests; s.kind = 'skills'; s.topics = ['agent-skills', 'codex', 'tool'];
+  assert.deepEqual(projectHost(manifests, 'skills'), { description: 'A useful tool.', topics: ['agent-skills', 'codex', 'tool'], homepage: 'https://example.com' });
+  assert.deepEqual(auditHost(s).findings, []);
+  const missing = goodHost(); missing.manifests = manifests; missing.kind = 'skills'; missing.topics = ['codex'];
+  const r1 = auditHost(missing);
+  assert.ok(r1.findings.some(f => f.id === 'H12' && f.sev === 'fail' && /agent-skills/.test(f.text) && /tool/.test(f.text)), 'missing topics fail');
+  assert.equal(r1.ok, false);
+  const extra = goodHost(); extra.manifests = manifests; extra.kind = 'skills'; extra.topics = ['agent-skills', 'codex', 'tool', 'stray'];
+  assert.ok(auditHost(extra).findings.some(f => f.id === 'H12' && /stray/.test(f.text)), 'an extra topic fails');
+  const desc = goodHost(); desc.manifests = manifests; desc.kind = 'skills'; desc.topics = ['agent-skills', 'codex', 'tool']; desc.description = 'Something else.';
+  assert.ok(auditHost(desc).findings.some(f => f.id === 'H11' && f.sev === 'fail'), 'a description off the manifest fails');
+  const home = goodHost(); home.manifests = manifests; home.kind = 'skills'; home.topics = ['agent-skills', 'codex', 'tool']; home.homepage = 'https://other.example';
+  assert.ok(auditHost(home).findings.some(f => f.id === 'H13' && f.sev === 'fail'), 'a homepage off the manifest fails');
+});
+test('manifests that disagree fail before anything is projected', () => {
+  const s = goodHost(); s.kind = 'library';
+  s.manifests = { 'package.json': { description: 'A useful tool.', keywords: ['tool', 'codex'] }, '.codex-plugin/plugin.json': { description: 'A different tool.', keywords: ['tool'] } };
+  const r = auditHost(s);
+  assert.ok(r.findings.some(f => f.id === 'M1' && /description/.test(f.text)), 'descriptions disagree');
+  assert.ok(r.findings.some(f => f.id === 'M1' && /codex/.test(f.text)), 'a keyword one manifest lacks');
+  assert.equal(r.ok, false);
+  const ok = goodHost(); ok.kind = 'library';
+  ok.manifests = { 'package.json': { description: 'A useful tool.', longDescription: 'A longer paragraph.', keywords: ['tool'] }, '.claude-plugin/plugin.json': { description: 'A longer paragraph.', keywords: ['tool'] } };
+  ok.topics = ['tool'];
+  assert.ok(!auditHost(ok).findings.some(f => f.id === 'M1'), 'a manifest carrying the long description is a copy, not a disagreement');
+});
+test('keywords become GitHub topics: lowercase, hyphenated, at most 50 characters and 20 topics', () => {
+  const m = { 'package.json': { description: 'x', keywords: ['Single Source of Truth', 'Node.js', 'a'.repeat(60), 'node.js'] } };
+  assert.deepEqual(projectHost(m, 'library').topics, ['single-source-of-truth', 'node-js']);
+  const many = { 'package.json': { description: 'x', keywords: Array.from({ length: 25 }, (_, i) => 'k' + i) } };
+  const s = goodHost(); s.kind = 'library'; s.manifests = many; s.topics = projectHost(many, 'library').topics;
+  assert.ok(auditHost(s).findings.some(f => f.id === 'H3' || f.id === 'M2'), 'more than 20 keywords fails at the manifest');
+});
+
 test('a description of several sentences is read against as many opening sentences', () => {
   const s = goodHost(); s.description = 'A useful tool. It reads files. Built by one person.'; s.readme = '# Tool\n\nA useful tool. It reads files. Built by one person. More detail follows.\n';
   assert.ok(!auditHost(s).findings.some(f => f.id === 'H1'));
