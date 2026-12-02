@@ -40,7 +40,7 @@ The retired re0-decide turned a decision's material into a checklist whose verdi
 
 Install every skill listed here in the chosen scope, except any the user declines at confirmation. This roster is also how the list output and the installed directories tell current names from unknown ones.
 
-`re0`, `debloat`, `re0-order`, `detool`, `re0-style`, `dedash`, `dedot`, `readback`, `aim`, `modelchk`, `elon`, `scopechk`, `hate`, `macrothink`, `crossthink`, `whychk`, `autobahn`, `sip`, `shower`, `factchk`, `mandela`, `demock`, `deid`, `re0-git`, `re0-release`, `re0-merge`, `re0-squash`, `ssotize`, `ssotize-local`, `re0-readme`, `re0-import`, `re0-upgrade`, `paperthin`, `re0-workflow`, `re0-memo`, `backprop`, `re0-work`, `recap0`, `nba`, `re0-plan`, `re0-loop`, `re0-watch`, `re0-tutorial`, `multithink`
+`re0`, `debloat`, `re0-order`, `detool`, `re0-style`, `dedash`, `dedot`, `readback`, `aim`, `modelchk`, `elon`, `scopechk`, `hate`, `macrothink`, `crossthink`, `whychk`, `autobahn`, `sip`, `shower`, `factchk`, `mandela`, `demock`, `deid`, `re0-git`, `re0-release`, `re0-merge`, `re0-squash`, `ssotize`, `ssotize-local`, `re0-readme`, `re0-import`, `labelchk`, `re0-upgrade`, `paperthin`, `re0-workflow`, `re0-memo`, `backprop`, `re0-work`, `recap0`, `nba`, `re0-plan`, `re0-loop`, `re0-watch`, `re0-tutorial`, `multithink`
 
 ## Workflow
 

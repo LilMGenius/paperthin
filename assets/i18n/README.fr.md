@@ -97,6 +97,7 @@ Choisissez **une seule voie par agent** ; en installer deux charge chaque skill 
 | 🔗 **[ssotize-local](../../skills/breadth/ssotize-local/SKILL.md)** | Fusionne des fichiers ou dossiers en double en une seule vraie copie vers laquelle les autres pointent, avec un retour en arrière éprouvé | modèle | |
 | 📖 **[re0-readme](../../skills/breadth/re0-readme/SKILL.md)** | Répartit les lignes d'un README et de son AGENTS.md pour que chacune se trouve dans le fichier du lecteur qui en a besoin | modèle | |
 | 📥 **[re0-import](../../skills/breadth/re0-import/SKILL.md)** | Range le matériel reçu à la bonne page d'une base de connaissances existante, selon les règles de cette base, et signale ce qui n'a pas de place | utilisateur | |
+| 🏷️ **[labelchk](../../skills/breadth/labelchk/SKILL.md)** | Propose les étiquettes, tags ou mots-clés qui conviennent à un ticket, un projet ou une publication, avec les mots déjà en usage à cet endroit, sans en poser aucun | modèle | ✔ |
 | 🆙 **[re0-upgrade](../../skills/breadth/re0-upgrade/SKILL.md)** | Met votre installation au niveau du catalogue complet en une étape confirmée : retire les skills renommés et ajoute les nouveaux | utilisateur | |
 
 ### `coil/`
