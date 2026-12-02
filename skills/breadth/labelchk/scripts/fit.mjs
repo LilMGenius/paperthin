@@ -1,13 +1,16 @@
 #!/usr/bin/env node
 // Fit check for labelchk: hold one label verdict to the place's own vocabulary and limits, so a coined label cannot pass
 // as an existing one and a limit cannot be met from memory. Relevance and order by search value stay judgment.
-// Input: one JSON file per item:
+// Input: one JSON file per item and label field:
 //   place: { max, maxLength, pattern, ordered, vocabulary } (vocabulary a list of label names, pattern a regular expression
 //     source run with the u flag); a place field left out is unknown: it is listed as unchecked, never failed;
-//   exclude: private terms, matched inside a label with case and separators dropped;
+//   exclude: private terms, matched inside a label with case and separators dropped, so a short term also flags a longer
+//     word that holds it (ann in annotation), erring toward the human's look;
 //   current: the labels on the item now;
-//   attach, detach, propose: the changes, not the final set, each entry { label, reason, evidence };
+//   attach, detach, propose: the changes, not the final set, each entry { label, reason, evidence }, an empty evidence
+//     list counting as none;
 //   order: the final labels (current minus detach, plus attach and propose) in order, left out where the place has none.
+// current, exclude, order and place.vocabulary are lists of strings; any other form is an unreadable verdict.
 // Any other field (a value's source, a proposal's description and nearest label) is carried and ignored.
 // Usage: node fit.mjs <verdict.json> [--json]
 // Exit codes: 0 no finding; 1 one or more findings; 2 usage or an unreadable verdict.
@@ -21,8 +24,16 @@ const KINDS = ['attach', 'detach', 'propose'];
 
 export class InputError extends Error {}
 
-// Case and separators carry no meaning in a label a reader searches for, so "Fact Check" and "fact-check" are one label.
-const norm = (label) => label.toLowerCase().replace(/[^\p{L}\p{N}]/gu, '');
+// Case and separators carry no meaning in a label a reader searches for, so "Fact Check" and "fact-check" are one label;
+// any other symbol can, so c, c++ and c# stay three labels and an emoji label stays itself.
+const norm = (label) => label.toLowerCase().replace(/[\s._-]/gu, '');
+const same = (a, b) => norm(a) !== '' && norm(a) === norm(b);
+
+function strings(value, name) {
+  if (value === undefined || value === null) return null;
+  if (!Array.isArray(value) || value.some((item) => typeof item !== 'string')) throw new InputError(name + ' must be a list of labels');
+  return value;
+}
 
 function entries(verdict, kind) {
   const list = verdict[kind] ?? [];
@@ -35,11 +46,12 @@ export function fit(verdict) {
   if (!verdict || typeof verdict.place !== 'object' || verdict.place === null) throw new InputError('the verdict names no place');
   const { place } = verdict;
   const unchecked = PLACE_FIELDS.filter((field) => place[field] === undefined || place[field] === null);
-  const current = verdict.current ?? [];
+  const current = strings(verdict.current, 'current') ?? [];
   const lists = Object.fromEntries(KINDS.map((kind) => [kind, entries(verdict, kind)]));
-  const vocabulary = Array.isArray(place.vocabulary) ? place.vocabulary : null;
+  const vocabulary = strings(place.vocabulary, 'place.vocabulary');
+  const order = strings(verdict.order, 'order');
   const pattern = typeof place.pattern === 'string' ? new RegExp(place.pattern, 'u') : null;
-  const exclude = (verdict.exclude ?? []).map(norm).filter(Boolean);
+  const exclude = (strings(verdict.exclude, 'exclude') ?? []).map(norm).filter(Boolean);
   const findings = [];
 
   for (const kind of KINDS) {
@@ -54,17 +66,17 @@ export function fit(verdict) {
         if (/@|:\/\//.test(label)) findings.push(at + 'looks like contact data or a link');
       }
       if (vocabulary && kind === 'attach' && !vocabulary.includes(label)) {
-        const variant = vocabulary.find((v) => norm(v) === norm(label));
+        const variant = vocabulary.find((v) => same(v, label));
         findings.push(at + (variant ? 'not in the vocabulary, a variant of ' + variant + '; attach ' + variant : 'not in the vocabulary; propose it instead'));
       }
       if (vocabulary && kind === 'propose') {
-        const existing = vocabulary.find((v) => norm(v) === norm(label));
+        const existing = vocabulary.find((v) => same(v, label));
         if (existing) findings.push(at + 'the vocabulary already has ' + existing + '; attach it');
       }
       if (kind === 'attach' && current.includes(label)) findings.push(at + 'already on the item');
       if (kind === 'detach' && !current.includes(label)) findings.push(at + 'not on the item');
       if (!reason) findings.push(at + 'no reason');
-      if (!evidence) findings.push(at + 'no evidence');
+      if (!evidence || (Array.isArray(evidence) && !evidence.length)) findings.push(at + 'no evidence');
     }
   }
 
@@ -73,13 +85,12 @@ export function fit(verdict) {
 
   for (let i = 0; i < result.length; i++) {
     for (let j = i + 1; j < result.length; j++) {
-      if (norm(result[i]) === norm(result[j])) findings.push(result[i] + ' and ' + result[j] + ': one label once case and separators are dropped');
+      if (same(result[i], result[j])) findings.push(result[i] + ' and ' + result[j] + ': one label once case and separators are dropped');
     }
   }
   if (place.max && result.length > place.max) findings.push(result.length + ' labels once every proposal is accepted, over the place max ' + place.max);
 
-  if (Array.isArray(verdict.order)) {
-    const order = verdict.order;
+  if (order) {
     for (const label of result) if (!order.includes(label)) findings.push('order: ' + label + ' is missing');
     for (const label of new Set(order)) if (!result.includes(label)) findings.push('order: ' + label + ' is not a resulting label');
     for (const label of new Set(order)) if (order.indexOf(label) !== order.lastIndexOf(label)) findings.push('order: ' + label + ' appears twice');

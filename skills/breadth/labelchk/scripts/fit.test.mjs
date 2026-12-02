@@ -81,6 +81,12 @@ test('two labels that differ only in case or separators are one label', () => {
   ]);
 });
 
+test('a symbol that makes a label its own word keeps it apart', () => {
+  assert.deepEqual(findings({ place: { vocabulary: ['c', 'cpp'] }, current: ['c'], attach: [why('c++')] }), ['attach c++: not in the vocabulary; propose it instead']);
+  assert.deepEqual(findings({ place: { vocabulary: ['c', 'c++', 'c#'] }, current: ['c'], attach: [why('c++'), why('c#')] }), []);
+  assert.deepEqual(findings({ place: { vocabulary: ['🐛', '🚀'] }, current: ['🐛'], attach: [why('🚀')] }), []);
+});
+
 test('an ordered place needs the order to hold every resulting label once and nothing else', () => {
   assert.deepEqual(findings({ place: topics, current: ['cli'], attach: [why('parser')], order: ['parser', 'linter', 'parser'] }), [
     'order: cli is missing',
@@ -104,6 +110,7 @@ test('every attach, detach and proposal carries a reason and evidence', () => {
     'detach cli: no evidence',
     'propose ast: no reason',
   ]);
+  assert.deepEqual(findings({ place: { max: 9 }, current: [], propose: [{ label: 'ast', reason: 'r', evidence: [] }] }), ['propose ast: no evidence']);
 });
 
 test('a limit the profile left unknown is listed as unchecked, never failed', () => {
@@ -123,4 +130,18 @@ test('a missing file, bad JSON or a label without a name is a usage error', () =
   assert.equal(fit('{not json').status, 2);
   assert.equal(fit({ place: {}, attach: [{ reason: 'r', evidence: 'e' }] }).status, 2);
   assert.equal(fit({ attach: [] }).status, 2);
+});
+
+test('a list field given as anything but a list of labels is a usage error, never a finding', () => {
+  for (const verdict of [
+    { place: {}, current: 'bug' },
+    { place: {}, exclude: 'acme', propose: [why('x')] },
+    { place: { vocabulary: 'bug, docs' }, attach: [why('docs')] },
+    { place: {}, order: 'bug' },
+    { place: {}, current: ['bug', 7] },
+  ]) {
+    const run = fit(verdict);
+    assert.equal(run.status, 2, JSON.stringify(verdict));
+    assert.match(run.stderr, /^fit: /);
+  }
 });
