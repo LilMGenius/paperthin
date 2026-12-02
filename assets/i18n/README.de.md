@@ -142,15 +142,18 @@ Diese Skills setzen aufs Gegenteil: **jeder entfernt etwas**, und [der Index](#t
 <a id="the-proof"></a>
 ## Der Beweis
 
-**NVIDIA hat es gemessen: Ein Agent, der seinen langen Verlauf fallen lässt und mit einer kurzen Notiz arbeitet, hält seine Punktzahl.**
+**NVIDIA hat es gemessen: Ein Agent, der seinen langen Verlauf fallen lässt und mit einer kurzen Notiz arbeitet, liegt nur wenige Punkte neben dem vollen Verlauf.**
 
 | Was NVIDIA gemessen hat | Langer Kontext | Kurze Notiz |
 |---|---|---|
 | SWE-bench Verified, Claude Opus 4.5 | 70.0 | 70.2 |
-| Größter Kontext, den der Lauf brauchte | 200K Tokens | 16K Tokens |
-| Serving-Durchsatz offener Gewichte, H100 | 256K-Fenster | bis zu 7x höher bei 16K |
+| Terminal-Bench 2.1, Claude Opus 4.5 | 47.2 | 51.8 |
+| SWE-bench Verified, GPT 5.6 Sol | 84.4 | 82.4 |
+| Terminal-Bench 2.1, GPT 5.6 Sol | 87.6 | 84.3 |
+| Größter Kontext, den ein Lauf brauchte | 130K bis 200K Tokens | 15K bis 37K Tokens |
+| Decode-Durchsatz offener Gewichte, H100 | 256K-Fenster | bis zu 7x höher bei 16K |
 
-<sub>Belcak et al. (NVIDIA), [You don't need long context](https://arxiv.org/abs/2611.05306), arXiv 2611.05306, 2026-11-03. Zeile eins und zwei stammen aus Tabelle 2: Opus 4.5 handelt Schritt für Schritt auf einer Zustandsnotiz. Zeile drei stammt aus Abbildung 1 (GLM 5.2 3,6x, Kimi K2.6 5,6x, Qwen 3 Coder Next 7x).</sub>
+<sub>Belcak et al. (NVIDIA), [You don't need long context](https://arxiv.org/abs/2611.05306), arXiv 2611.05306, 2026-11-03. Zeile eins bis fünf stammen aus Tabelle 2: voller Verlauf gegen eine Aktion nach der anderen auf einer Zustandsnotiz, deren größter Aufruf in der mittleren Aufgabe bei 7K bis 9K Tokens lag. Zeile sechs stammt aus Abbildung 4 (GLM 5.2 3,6x, Kimi K2.6 5,6x, Qwen 3 Coder Next 7x).</sub>
 
 **Welcher Paperthin-Skill jede Erkenntnis übernimmt:**
 
@@ -160,7 +163,7 @@ Diese Skills setzen aufs Gegenteil: **jeder entfernt etwas**, und [der Index](#t
 | Eine gute Notiz hält die Aufgabe nah an ihrem ursprünglichen Wortlaut | `re0-loop` hält jede offene Anfrage auf der Liste, wenn die Sitzung verdichtet wird oder neu beginnt |
 | Eine gute Notiz hält fest, was gerade läuft, warum und was als Nächstes kommt | `re0-memo` macht aus einem abgeschlossenen Zyklus das Tor des nächsten, `nba` nennt den nächsten Schritt |
 | Eine gute Notiz hält Plan, Abschlussbedingungen und Fundorte fest | `re0-plan` eröffnet den Zyklus mit Design-, Ablauf- und Nachweisdateien, `re0-workflow` hält die Reihenfolge der Skills und ihre Abschlussbedingung im Bericht fest, an dem es weitermacht |
-| Eine Aktion nach der anderen auf einer Zustandsnotiz hält die volle Punktzahl | `shower` gibt die Notiz allein einem Leser ohne Vorgeschichte und fragt, ob sie für sich steht |
+| Eine Aktion nach der anderen auf einer Zustandsnotiz liegt nur wenige Punkte neben dem vollen Verlauf | `shower` gibt die Notiz allein einem Leser ohne Vorgeschichte und fragt, ob sie für sich steht |
 | Ein kleineres Fenster liefert bis zu 7x schneller | `elon` streicht, was nur aus Gewohnheit bleibt, `debloat` kürzt auf das Tragende, `re0` schreibt neu, statt Flicken zu stapeln |
 
 <a id="credits"></a>

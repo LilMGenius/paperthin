@@ -137,15 +137,18 @@ These skills bet the other way: **every one of them removes something**, and [th
 
 ## The Proof
 
-**NVIDIA measured it: an agent that drops its long history and works from a short note keeps its score.**
+**NVIDIA measured it: an agent that drops its long history and works from a short note scores within a few points of the full history.**
 
 | What NVIDIA measured | Long context | Short note |
 |---|---|---|
 | SWE-bench Verified, Claude Opus 4.5 | 70.0 | 70.2 |
-| Largest context the run needed | 200K tokens | 16K tokens |
-| Open-weight serving throughput, H100 | 256K window | up to 7x higher at 16K |
+| Terminal-Bench 2.1, Claude Opus 4.5 | 47.2 | 51.8 |
+| SWE-bench Verified, GPT 5.6 Sol | 84.4 | 82.4 |
+| Terminal-Bench 2.1, GPT 5.6 Sol | 87.6 | 84.3 |
+| Largest context a run needed | 130K to 200K tokens | 15K to 37K tokens |
+| Open-weight decode throughput, H100 | 256K window | up to 7x higher at 16K |
 
-<sub>Belcak et al. (NVIDIA), [You don't need long context](https://arxiv.org/abs/2611.05306), arXiv 2611.05306, 2026-11-03. Rows one and two are Table 2, Opus 4.5 acting one step at a time on a state note; row three is Figure 1 (GLM 5.2 3.6x, Kimi K2.6 5.6x, Qwen 3 Coder Next 7x).</sub>
+<sub>Belcak et al. (NVIDIA), [You don't need long context](https://arxiv.org/abs/2611.05306), arXiv 2611.05306, 2026-11-03. Rows one to five are Table 2, the full history against one action at a time on a state note, which peaked at 7K to 9K tokens on the median task; row six is Figure 4 (GLM 5.2 3.6x, Kimi K2.6 5.6x, Qwen 3 Coder Next 7x).</sub>
 
 **Where each finding lands in Paperthin:**
 
@@ -155,7 +158,7 @@ These skills bet the other way: **every one of them removes something**, and [th
 | A good note keeps the task close to its original words | `re0-loop` keeps every open request on the list when the session compacts or starts fresh |
 | A good note keeps what is being done, why, and what comes next | `re0-memo` turns a finished cycle into the next one's gate, `nba` names the one next step |
 | A good note keeps the plan, the done conditions and where things are | `re0-plan` opens the cycle with its design, workflow and evidence files, `re0-workflow` keeps the skill order and its done condition in the report it resumes from |
-| One action at a time on a state note keeps the full-history score | `shower` hands the note alone to a reader with no history and asks whether it stands on its own |
+| One action at a time on a state note scores within a few points of the full history | `shower` hands the note alone to a reader with no history and asks whether it stands on its own |
 | A smaller window serves up to 7x faster | `elon` drops what is kept only by habit, `debloat` cuts to what carries weight, `re0` rewrites instead of piling on |
 
 ## Credits

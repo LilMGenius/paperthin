@@ -142,15 +142,18 @@
 <a id="the-proof"></a>
 ## 证明
 
-**NVIDIA 测过了：丢掉冗长历史、只凭一张短笔记干活的智能体，分数不掉。**
+**NVIDIA 测过了：丢掉冗长历史、只凭一张短笔记干活的智能体，分数与保留全部历史时只差几分。**
 
 | NVIDIA 测了什么 | 长上下文 | 短笔记 |
 |---|---|---|
 | SWE-bench Verified，Claude Opus 4.5 | 70.0 | 70.2 |
-| 运行所需的最大上下文 | 200K tokens | 16K tokens |
-| 开源权重模型在 H100 上的推理吞吐 | 256K 窗口 | 16K 时最高 7 倍 |
+| Terminal-Bench 2.1，Claude Opus 4.5 | 47.2 | 51.8 |
+| SWE-bench Verified，GPT 5.6 Sol | 84.4 | 82.4 |
+| Terminal-Bench 2.1，GPT 5.6 Sol | 87.6 | 84.3 |
+| 单次运行所需的最大上下文 | 130K 至 200K tokens | 15K 至 37K tokens |
+| 开源权重模型在 H100 上的解码吞吐 | 256K 窗口 | 16K 时最高 7 倍 |
 
-<sub>Belcak 等（NVIDIA），[You don't need long context](https://arxiv.org/abs/2611.05306), arXiv 2611.05306, 2026-11-03。前两行出自表 2，是 Opus 4.5 拿着状态笔记一次只做一步的结果；第三行出自图 1（GLM 5.2 3.6 倍，Kimi K2.6 5.6 倍，Qwen 3 Coder Next 7 倍）。</sub>
+<sub>Belcak 等（NVIDIA），[You don't need long context](https://arxiv.org/abs/2611.05306), arXiv 2611.05306, 2026-11-03。前五行出自表 2，对比保留全部历史与拿着状态笔记一次只做一步，后者在中位数任务上最大的单次调用为 7K 至 9K tokens；第六行出自图 4（GLM 5.2 3.6 倍，Kimi K2.6 5.6 倍，Qwen 3 Coder Next 7 倍）。</sub>
 
 **每项发现在 Paperthin 里由谁接手：**
 
@@ -160,7 +163,7 @@
 | 好笔记让任务尽量保持原话 | `re0-loop` 在会话压缩或重开时，把所有未完成的请求都留在清单上 |
 | 好笔记写明正在做什么、为什么、下一步是什么 | `re0-memo` 把结束的周期变成下一个周期的关卡，`nba` 指出下一步 |
 | 好笔记写明计划、完成条件和资料在哪 | `re0-plan` 用设计、流程和证据文件开启周期，`re0-workflow` 把技能顺序和完成条件留在它继续时读取的报告里 |
-| 拿着状态笔记一次只做一步，分数与保留全部历史时持平 | `shower` 只把笔记交给不知道前情的读者，问它能否自己读懂 |
+| 拿着状态笔记一次只做一步，分数与保留全部历史时只差几分 | `shower` 只把笔记交给不知道前情的读者，问它能否自己读懂 |
 | 窗口越小，推理最高快 7 倍 | `elon` 删掉只靠习惯留下的东西，`debloat` 只留真正承重的部分，`re0` 重写而不是层层打补丁 |
 
 <a id="credits"></a>
