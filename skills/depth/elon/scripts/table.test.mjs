@@ -88,10 +88,17 @@ test('a row a mandate conflict stopped needs only its item and the reason it sto
 });
 
 test('one row may carry several of simplify, accelerate and automate, never one of them with a removal', () => {
-  assert.equal(cli(table('| export step | the release | the owner, by name | yes | users get files | none | high | simplify + automate | one pass; a check runs it |')).status, 0);
+  assert.equal(cli(table('| export step | the release | the owner, by name | yes | users get files | none | high | simplify + automate | one pass; a script runs it |')).status, 0);
   const run = cli(table('| export step | the release | the owner, by name | yes | users get files | none | high | remove + automate | gone |'), '--json');
   assert.equal(run.status, 1);
   assert.match(run.json().problems[0].message, /stands alone/);
+});
+
+test('an automation names the rung of the form ladder it takes', () => {
+  assert.equal(cli(table('| release notes | the release | the owner, by name | yes | users read changes | none | high | automate | a table: the sentence was missed in two releases |')).status, 0);
+  const run = cli(table('| release notes | the release | the owner, by name | yes | users read changes | none | high | simplify + automate | one pass, done by machine |'), '--json');
+  assert.equal(run.status, 1);
+  assert.match(run.json().problems[0].message, /sentence, table, script or tool/);
 });
 
 test('an escaped pipe stays inside its cell', () => {
