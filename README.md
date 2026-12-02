@@ -106,7 +106,7 @@ Pick **one route per agent**; installing two loads every skill twice.
 | 📝 **[re0-memo](./skills/coil/re0-memo/SKILL.md)** | Pulls the lessons, and the mistakes to avoid, out of a finished or failed cycle | model | |
 | 🔁 **[backprop](./skills/coil/backprop/SKILL.md)** | Takes what a correction taught and fixes the docs and rules that caused it, then tidies them up | model | |
 | 🧱 **[re0-work](./skills/coil/re0-work/SKILL.md)** | Starts over from scratch, keeping only the lessons that proved worth reusing | model | |
-| 🗺️ **[catchup](./skills/coil/catchup/SKILL.md)** | Catches you up after time away: what needs you, what changed, and what new terms mean | model | ✔ |
+| 🗺️ **[recap0](./skills/coil/recap0/SKILL.md)** | Catches you up after time away: what needs you, what changed, and what new terms mean | model | ✔ |
 | 🎯 **[nba](./skills/coil/nba/SKILL.md)** | Reads where the work stands and names the one best next step, not a menu | model | ✔ |
 | 🗂️ **[re0-plan](./skills/coil/re0-plan/SKILL.md)** | Before a new work cycle starts, opens its folder with the design, workflow and evidence files | user | |
 | 🌀 **[re0-loop](./skills/coil/re0-loop/SKILL.md)** | Keeps a build, test, learn and restart cycle running, so lessons pile up instead of code | model | |
