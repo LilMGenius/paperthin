@@ -279,10 +279,10 @@ test('report: no step after the first stop shows ran, while a skip from a broken
   assert.equal(reported((p) => { Object.assign(at(p, 's2'), { outcome: 'skipped', result: 'its precondition broke' }); at(p, 's3').predecessors = ['s1']; p.requirements[1].status = 'skipped'; p.requirements[1].reason = 's1 left nothing to check'; }).status, 0);
 });
 
-test('report: a step that depends on a step skipped at run time cannot have run', () => {
+test('report: a step that depends on a step skipped at run time cannot have run, while a closing sip whose write ran can', () => {
   const broke = (p) => { Object.assign(at(p, 's2'), { outcome: 'skipped', result: 'its precondition broke' }); p.requirements[1].status = 'skipped'; p.requirements[1].reason = 's1 left nothing to check'; };
-  assert.ok(reported(broke).rules.includes('order'));
-  assert.equal(reported((p) => { broke(p); at(p, 's3').predecessors = ['s1']; }).status, 0);
+  assert.ok(reported((p) => { broke(p); p.steps.splice(2, 0, step('s5', 'skill-d', ['s2'], ['r2'], { outcome: 'ran', result: 'done' })); at(p, 's3').predecessors = ['s5']; }).rules.includes('order'));
+  assert.equal(reported(broke).status, 0);
 });
 
 test('report: a requirement only a missing skill serves is never served', () => {
@@ -340,10 +340,18 @@ test('pipeline: the closing sip lists its checks without reproducing a step that
   assert.deepEqual(planted((p) => { at(p, 's1').members = ['skill-b']; at(p, 's2').serves = ['r1', 'r2']; }).rules, ['pipeline']);
 });
 
-test('sip: the closing sip still runs while a write it covers can, and skips with its writes otherwise', () => {
+test('sip: the closing sip still runs when any write it covers runs, and skips with its writes otherwise', () => {
   const other = (p) => { p.steps.splice(1, 0, step('s5', 'skill-e', [], ['r2'], { type: 'skip', cost_owner: 'none', reason: 'its condition does not apply' })); at(p, 's3').predecessors = ['s2', 's5']; };
   assert.equal(planted(other).status, 0);
   assert.ok(planted((p) => { Object.assign(at(p, 's1'), skip, { reason: 'skill-a is not installed' }); p.requirements[0].unmet = 'skill-a is not installed'; at(p, 's2').predecessors = []; at(p, 's3').predecessors = ['s1', 's2']; }).rules.includes('skip'));
+});
+
+test('report: a closing sip that ran after one covered write was skipped at run time passes, while it fails when none ran', () => {
+  const second = (p) => { p.steps.splice(2, 0, step('s5', 'skill-e', [], ['r1'], { writes: true, outcome: 'skipped', result: 'its precondition broke' })); at(p, 's3').predecessors = ['s2', 's5']; };
+  assert.equal(reported(second).status, 0);
+  // A step that only might be a handoff opens no stretch, so the write before it is still the sip's to taste.
+  assert.equal(reported((p) => { second(p); Object.assign(at(p, 's5'), { type: ['invoke-model-skill', 'user-handoff'], handoff: 'type /skill-e', bring_back: 'the edited file' }); }).status, 0);
+  assert.ok(reported((p) => { second(p); Object.assign(at(p, 's1'), { outcome: 'skipped', result: 'its precondition broke' }); Object.assign(at(p, 's2'), { outcome: 'skipped', result: 's1 left nothing to check' }); p.requirements[0].status = 'skipped'; p.requirements[0].reason = 'nothing to rewrite'; p.requirements[1].status = 'skipped'; p.requirements[1].reason = 'nothing to check'; }).rules.includes('order'));
 });
 
 test('sip: a closing sip that is not installed may be a plain skip with no members', () => {
