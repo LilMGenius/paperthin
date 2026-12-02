@@ -159,6 +159,54 @@ test('drop takes a duplicate out and later commits keep their own diffs and fiel
   assert.equal(run(['drop', '--repo', dir, '--base', a, '--drop', a]).status, 2, 'a commit outside the range is refused');
 });
 
+test('fold moves a fixup into the commit it fixes, which keeps its place and fields', () => {
+  const { dir, git, commit, base, a, b, c } = threeCommits('fold');
+  const fix = commit('a.txt', 'a fixed\n', 'fix(a): fix a', { ad: '5000 +0900', cd: '5000 +0900' });
+  const before = lines(git, base + '..' + c);
+  const messages = mkdtempSync(join(scratch, 'msgs-'));
+  writeFileSync(join(messages, a + '.txt'), 'feat(a): add a\n\n- a.txt holds the fixed line\n');
+  const out = run(['fold', '--repo', dir, '--base', base, '--into', a, '--fold', fix, '--messages', messages]);
+  assert.equal(out.status, 0, out.stderr);
+  const { map, new: tip, into, folded, authors } = out.json;
+  assert.equal(git(['rev-parse', 'HEAD']), fix, 'no ref moved');
+  assert.deepEqual(folded, [fix]);
+  assert.equal(into, map[a]);
+  assert.deepEqual(authors, [], 'the fixup has the kept commit\'s author');
+  assert.equal(fix in map, false, 'a folded commit has no new id');
+  assert.deepEqual(git(['rev-list', '--reverse', base + '..' + tip]).split('\n'), [map[a], map[b], map[c]]);
+  assert.equal(git(['show', map[a] + ':a.txt']), 'a fixed', 'the kept commit carries the folded diff');
+  for (const sha of [b, c]) assert.equal(diffOf(git, map[sha]), diffOf(git, sha));
+  assert.deepEqual(lines(git, base + '..' + tip), before, 'the kept commit keeps all six fields and every other its own');
+  assert.equal(git(['log', '-1', '--format=%B', map[a]]), 'feat(a): add a\n\n- a.txt holds the fixed line');
+  assert.equal(git(['diff', fix, tip]), '');
+  const checked = run(['verify', '--repo', dir, '--old', fix, '--new', tip, '--folded', fix]);
+  assert.equal(checked.status, 0, checked.stdout + checked.stderr);
+  assert.equal(run(['verify', '--repo', dir, '--old', fix, '--new', tip]).status, 1, 'a fold verify does not name is a failure');
+  assert.equal(run(['fold', '--repo', dir, '--base', base, '--into', a, '--fold', a]).status, 2, 'a commit cannot fold into itself');
+  assert.equal(run(['fold', '--repo', dir, '--base', a, '--into', c, '--fold', a]).status, 2, 'a fold outside the range is refused');
+  writeFileSync(join(messages, fix + '.txt'), 'fix(a): fix a\n');
+  assert.equal(run(['fold', '--repo', dir, '--base', base, '--into', a, '--fold', fix, '--messages', messages]).status, 2, 'a message for a folded commit is refused');
+});
+
+test('fold lists another author, refuses another committer\'s diff and stops on a conflict', () => {
+  const { dir, git, commit, base, a, b, c } = threeCommits('fold-people');
+  const out = run(['fold', '--repo', dir, '--base', base, '--into', c, '--fold', b]);
+  assert.equal(out.status, 0, out.stderr);
+  const { map, new: tip, authors } = out.json;
+  assert.deepEqual(authors, ['Bob <bob@example.com>'], 'the folded author is listed for the message to credit');
+  assert.deepEqual(git(['rev-list', '--reverse', base + '..' + tip]).split('\n'), [a, map[c]]);
+  assert.deepEqual(git(['diff', '--name-only', map[c] + '^', map[c]]).split('\n'), ['b.txt', 'c.txt']);
+  assert.equal(git(['diff', c, tip]), '');
+  assert.equal(run(['verify', '--repo', dir, '--old', c, '--new', tip, '--folded', b]).status, 0);
+  const foreign = run(['fold', '--repo', dir, '--base', base, '--into', b, '--fold', c]);
+  assert.equal(foreign.status, 2, 'Bob committed b, so it never takes a diff he did not commit');
+  assert.match(foreign.stderr, /bob@example\.com/);
+  const late = commit('b.txt', 'b changed\n', 'fix(b): change b', { ad: '6000 +0900', cd: '6000 +0900' });
+  const conflict = run(['fold', '--repo', dir, '--base', base, '--into', a, '--fold', late]);
+  assert.equal(conflict.status, 1, 'a fixup of a later file does not apply at a');
+  assert.match(conflict.stderr, new RegExp('replaying ' + late + ' into ' + a + ' conflicts'));
+});
+
 test('usage errors exit 2 and help exits 0 through the junction', () => {
   assert.equal(run(['--help']).status, 0);
   assert.equal(run(['frobnicate']).status, 2);
