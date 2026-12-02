@@ -53,10 +53,33 @@ test('an add-back counts in the period of the removal it undoes', () => {
 });
 
 test('a rate below 10% is flagged as possibly too conservative', () => {
-  const run = cli(ledger(removed('a', '2026-11-01'), removed('b', '2026-11-02')));
+  const run = cli(ledger(removed('a', '2020-11-01'), removed('b', '2020-11-02')));
   assert.equal(run.status, 0);
   assert.match(run.stdout, /below 10%/);
-  assert.equal(cli(ledger(removed('a', '2026-11-01')), '--json').json().total.low, true);
+  assert.equal(cli(ledger(removed('a', '2020-11-01')), '--json').json().total.low, true);
+});
+
+test('a month whose removals are younger than the window is not flagged yet', () => {
+  const today = new Date().toISOString().slice(0, 10);
+  const run = cli(ledger(removed('a', '2020-11-01'), removed('b', today)), '--json');
+  assert.equal(run.status, 0, run.stderr);
+  const byPeriod = Object.fromEntries(run.json().periods.map((p) => [p.period, p]));
+  assert.deepEqual([byPeriod['2020-11'].low, byPeriod['2020-11'].settled], [true, true]);
+  assert.deepEqual([byPeriod[today.slice(0, 7)].low, byPeriod[today.slice(0, 7)].settled], [false, false]);
+  const young = cli(ledger(removed('b', today)));
+  assert.doesNotMatch(young.stdout, /below 10%/);
+  assert.match(young.stdout, /too soon to judge/);
+  assert.equal(cli(ledger(removed('b', today)), '--json').json().total.low, false);
+});
+
+test('the flag on settled months never sits beside a total rate above the line', () => {
+  const today = new Date().toISOString().slice(0, 10);
+  const events = [removed('a', '2020-11-01'), removed('b', today), removed('c', today), back('b', today), back('c', today)];
+  const run = cli(ledger(...events), '--json');
+  assert.deepEqual([run.json().settled.rate, run.json().settled.low, run.json().total.rate, run.json().total.low], [0, true, 0.667, false]);
+  const text = cli(ledger(...events)).stdout;
+  assert.match(text, /^settled: 1 removed, 0 added back, 0% \(below 10%/m);
+  assert.match(text, /^total: 3 removed, 2 added back, 66\.7%$/m);
 });
 
 test('an empty ledger reports no rate and no flag', () => {
@@ -71,6 +94,7 @@ test('an add-back of an item never removed before it, a bad line or a bad date e
   assert.equal(cli(ledger(removed('a', '2026-11-05'), back('a', '2026-11-01'))).status, 2);
   assert.equal(cli(ledger('{not json')).status, 2);
   assert.equal(cli(ledger({ date: '11/05', item: 'a', event: 'remove' })).status, 2);
+  assert.equal(cli(ledger({ date: '2026-02-31', item: 'a', event: 'remove' })).status, 2);
   assert.equal(cli(ledger({ date: '2026-11-05', item: 'a', event: 'drop' })).status, 2);
   assert.equal(cli('absent.jsonl').status, 2);
   assert.equal(cli().status, 2);
