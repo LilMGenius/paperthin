@@ -66,6 +66,59 @@ test('dots in protected contexts are listed and counted with their kind instead 
   assert.deepEqual(result.byKind, { quote: 1, code: 2, url: 1, digits: 2, formula: 1, catalan: 1, bullet: 1, review: 1 });
 });
 
+test('curly and corner quotes, a www address, a tilde fence and an indented or lone list marker are protected kinds too', () => {
+  const body = [
+    '\u201C가' + D + '나\u201D \u300C다' + D + '라\u300D \u300E마' + D + '바\u300F',
+    '주소 www.example.com/a' + D + 'b 끝',
+    '~~~',
+    '가' + D + '나',
+    '~~~',
+    '  ' + D + ' 들여 쓴 항목',
+    D,
+    '',
+  ].join('\n');
+  const root = repo({ 'a.md': body });
+  const result = cli(root, 'a.md', '--json').json();
+  assert.deepEqual(spots(result), ['1:3:quote', '1:9:quote', '1:15:quote', '2:21:url', '4:2:code', '6:3:bullet', '7:1:bullet']);
+});
+
+test('a fence closes only on a fence of the same character at least as long, so a shorter one inside stays code', () => {
+  const body = [TICK.repeat(4), TICK.repeat(3), '가' + D + '나', TICK.repeat(4), '다' + D + '라', ''].join('\n');
+  const root = repo({ 'a.md': body });
+  assert.deepEqual(spots(cli(root, 'a.md', '--json').json()), ['3:2:code', '5:2:review']);
+});
+
+test('CRLF line ends and a byte-order mark leave line numbers, columns and line text exact', () => {
+  const root = repo({ 'a.md': '\uFEFF가' + D + '나\r\n다' + D + '라\r\n' });
+  const result = cli(root, 'a.md', '--json').json();
+  assert.deepEqual(spots(result), ['1:2:review', '2:2:review']);
+  assert.equal(result.dots[1].text, '다' + D + '라');
+});
+
+test('--lines takes several ranges, and a look-alike outside them is not reported', () => {
+  const root = repo({ 'a.md': '가' + D + '나\n다\u318D라\n마' + D + '바\n사' + D + '아\n' });
+  const result = cli(root, 'a.md', '--lines', '1,3-3', '--json').json();
+  assert.deepEqual(spots(result), ['1:2:review', '3:2:review']);
+  assert.deepEqual(result.outside.map((d) => d.line), [4]);
+  assert.deepEqual(result.lookalikes, []);
+});
+
+test('a binary file is skipped and counted as skipped, not scanned', () => {
+  const root = repo({ 'a.bin': 'x\u0000' + D, 'b.md': '가' + D + '나\n' });
+  const run = cli(root, '.', '--json');
+  const result = run.json();
+  assert.equal(result.scanned, 1);
+  assert.equal(result.skippedBinary, 1);
+  assert.equal(result.inScope, 1);
+  assert.match(cli(root, '.').stdout, /^binary files skipped: 1$/m);
+});
+
+test('--help prints the usage and exits 0', () => {
+  const run = cli(repo({}), '--help');
+  assert.equal(run.status, 0);
+  assert.match(run.stdout, /^usage: node find\.mjs/);
+});
+
 test('look-alikes such as U+318D and U+2027 are reported apart and never counted', () => {
   const root = repo({ 'a.md': '간식\u318D음료 주류\u2027담배 \u30FB \u2022 \u22C5 과일' + D + '채소 등\n' });
   const run = cli(root, 'a.md', '--json');
