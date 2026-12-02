@@ -1,0 +1,4 @@
+interface:
+  display_name: "recap0"
+  short_description: "Brief a returning human on what changed and needs them"
+  default_prompt: "Use $recap0 to brief me on where this project stands and what needs me."

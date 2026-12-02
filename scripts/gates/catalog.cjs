@@ -24,6 +24,26 @@ function upgradeRoster(text) {
   return after === undefined ? null : [...after.split(/^##\s+/m)[0].matchAll(/\x60([a-z0-9][a-z0-9-]*)\x60/g)].map((m) => m[1]);
 }
 
+// The Deprecations table is the one record of retired names, so each row's old name is read from it rather than copied into a second list.
+function retiredNames(text) {
+  const after = text.split(/^##\s+Deprecations\s*$/m)[1];
+  return after === undefined ? [] : [...after.split(/^##\s+/m)[0].matchAll(/^\|\s*\x60([a-z0-9][a-z0-9-]*)\x60\s*\|/gm)].map((m) => m[1]);
+}
+
+// A retired name that comes back as a skill folder, a Current catalog entry or a backticked name in tracked Markdown reads as a current skill again; only its own Deprecations row keeps it.
+function checkRetired(root, onDisk, roster, problems) {
+  const retired = new Set(retiredNames(read(root, UPGRADE)));
+  for (const dir of onDisk.filter((dir) => retired.has(path.posix.basename(dir)))) problems.push(problem(dir + '/SKILL.md', 0, path.posix.basename(dir) + " is retired in re0-upgrade's Deprecations; the skill takes its current name"));
+  for (const name of roster.filter((name) => retired.has(name))) problems.push(problem(UPGRADE, 0, 'the Current catalog lists ' + name + ', which its Deprecations retire'));
+  for (const file of listFiles(root, '*.md').filter((file) => file !== UPGRADE)) {
+    read(root, file).split('\n').forEach((line, i) => {
+      for (const [, token] of line.matchAll(/\x60([a-z0-9][a-z0-9-]*)\x60/g)) {
+        if (retired.has(token)) problems.push(problem(file, i + 1, '\x60' + token + "\x60 is retired in re0-upgrade's Deprecations; name its replacement"));
+      }
+    });
+  }
+}
+
 function check(root) {
   const problems = [];
   const json = (rel) => {
@@ -40,6 +60,7 @@ function check(root) {
   const roster = upgradeRoster(read(root, UPGRADE));
   if (!roster) problems.push(problem(UPGRADE, 0, 'has no "## Current catalog" section'));
   const CATALOG = roster || [];
+  checkRetired(root, onDisk, CATALOG, problems);
 
   const registered = plugin.skills.map((p) => p.replace(/^\.\//, ''));
   for (const dir of onDisk.filter((dir) => !registered.includes(dir))) problems.push(problem('.claude-plugin/plugin.json', 0, dir + ' is not registered'));
