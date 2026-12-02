@@ -5,7 +5,7 @@ import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
-import { audit, detectKind, auditHost, readHost, projectHost, InputError } from './audit.mjs';
+import { audit, detectKind, auditHost, readHost, projectHost, fixHost, InputError } from './audit.mjs';
 
 const here = dirname(fileURLToPath(import.meta.url));
 
@@ -173,6 +173,17 @@ test('the hosted surface is the projection of the manifests: description, topics
   const home = goodHost(); home.manifests = manifests; home.kind = 'skills'; home.topics = ['agent-skills', 'codex', 'tool']; home.homepage = 'https://other.example';
   assert.ok(auditHost(home).findings.some(f => f.id === 'H13' && f.sev === 'fail'), 'a homepage off the manifest fails');
 });
+test('--fix leaves the topics alone when the manifests carry no keywords', () => {
+  const calls = [];
+  const run = (cmd, args) => { calls.push(args); return { status: 0, stdout: '' }; };
+  const s = goodHost(); s.kind = 'skills'; s.topics = ['game', 'threejs'];
+  s.manifests = { 'package.json': { description: 'A new description.' } };
+  fixHost('owner/repo', s, run);
+  assert.equal(calls.length, 1);
+  assert.ok(!calls[0].includes('--remove-topic'), 'a hand-set topic must survive a manifest with no keywords: ' + calls[0].join(' '));
+  assert.ok(calls[0].includes('--description'));
+});
+
 test('manifests that disagree fail before anything is projected', () => {
   const s = goodHost(); s.kind = 'library';
   s.manifests = { 'package.json': { description: 'A useful tool.', keywords: ['tool', 'codex'] }, '.codex-plugin/plugin.json': { description: 'A different tool.', keywords: ['tool'] } };

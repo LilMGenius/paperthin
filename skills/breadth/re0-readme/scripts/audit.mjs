@@ -81,8 +81,10 @@ export const toTopic = (word) => String(word).toLowerCase().replace(/[^a-z0-9]+/
 export function projectHost(manifests, kind) {
   const present = HOST_MANIFESTS.filter((f) => manifests[f]);
   const first = (key) => present.map((f) => manifests[f][key]).find((v) => typeof v === 'string' && v.trim()) || '';
+  const keywords = present.flatMap((f) => manifests[f].keywords || []);
   const topics = [];
-  for (const word of [...(KIND_TOPICS[kind] || []), ...present.flatMap((f) => manifests[f].keywords || [])]) {
+  // With no keywords in any manifest the manifests say nothing about topics, so none are projected.
+  for (const word of keywords.length ? [...(KIND_TOPICS[kind] || []), ...keywords] : []) {
     const topic = toTopic(word);
     if (topic && topic.length <= 50 && !topics.includes(topic)) topics.push(topic);
   }
@@ -135,8 +137,11 @@ export function fixHost(name, surface, run = spawnSync) {
   const args = ['repo', 'edit', name];
   if (want.description && want.description !== surface.description) args.push('--description', want.description);
   if (want.homepage && !selfPage(want.homepage, name) && want.homepage !== surface.homepage) args.push('--homepage', want.homepage);
-  for (const t of want.topics.filter((t) => !surface.topics.includes(t))) args.push('--add-topic', t);
-  for (const t of surface.topics.filter((t) => !want.topics.includes(t))) args.push('--remove-topic', t);
+  // Manifests with no keywords say nothing about topics, so the topics on the page stay as they are.
+  if (want.topics.length) {
+    for (const t of want.topics.filter((t) => !surface.topics.includes(t))) args.push('--add-topic', t);
+    for (const t of surface.topics.filter((t) => !want.topics.includes(t))) args.push('--remove-topic', t);
+  }
   if (args.length === 3) return [];
   const result = run('gh', args, { encoding: 'utf8' });
   if (result.status !== 0) throw new InputError('gh repo edit failed: ' + (result.stderr || 'unknown error'));
