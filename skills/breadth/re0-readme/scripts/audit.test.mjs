@@ -118,6 +118,32 @@ test('an address naming another repository of the origin owner fails', () => {
   assert.deepEqual(audit(root, { kind: 'library' }).manifests.hits.map((h) => h.id + ' ' + h.text), ['M2 github.com/Me/old-kit']);
 });
 
+test('a rewrite that drops a fact the old files held reports it since the given commit', () => {
+  const root = repo({
+    'README.md': 'A tool.\n\nRead the [guide](docs/guide.md) and https://example.com/spec.\n\n\x60\x60\x60\nnpx tool init\n\x60\x60\x60\n',
+    'AGENTS.md': '# Agents\n\nRun \x60npm run check\x60.\n',
+    'docs/guide.md': 'Guide.\n',
+  });
+  const git = (...args) => spawnSync('git', ['-C', root, '-c', 'user.name=t', '-c', 'user.email=t@example.com', '-c', 'commit.gpgsign=false', '-c', 'core.hooksPath=', ...args], { encoding: 'utf8' });
+  git('init', '-q');
+  git('add', '-A');
+  assert.equal(git('commit', '-qm', 'old').status, 0);
+  writeFileSync(join(root, 'README.md'), 'A tool.\n\n\x60\x60\x60\nnpx tool init\n\x60\x60\x60\n');
+  writeFileSync(join(root, 'AGENTS.md'), '# Agents\n\nRun \x60npm run check\x60. The [guide](docs/guide.md) explains setup.\n');
+  const dropped = audit(root, { kind: 'library', since: 'HEAD' });
+  assert.deepEqual(dropped.dropped.hits.map((h) => h.id + ' ' + h.file + ':' + h.line + ' ' + h.text), ['D1 README.md:3 https://example.com/spec']);
+  assert.equal(dropped.ok, true, 'a dropped fact is a lead to place, never a failure by itself');
+  assert.equal(audit(root, { kind: 'library', since: 'HEAD', strict: true }).ok, false);
+  writeFileSync(join(root, 'docs/guide.md'), 'Guide. The spec is https://example.com/spec.\n');
+  assert.deepEqual(audit(root, { kind: 'library', since: 'HEAD' }).dropped.hits, [], 'a fact moved into a linked doc is kept');
+  assert.throws(() => audit(root, { kind: 'library', since: 'no-such-ref' }), InputError);
+  writeFileSync(join(root, 'CLAUDE.md'), 'Run \x60node scripts/gate.mjs\x60.\n');
+  git('add', '-A');
+  assert.equal(git('commit', '-qm', 'guide').status, 0);
+  writeFileSync(join(root, 'CLAUDE.md'), 'Run the gate.\n');
+  assert.deepEqual(audit(root, { kind: 'library', since: 'HEAD' }).dropped.hits.map((h) => h.file + ' ' + h.text), ['CLAUDE.md node scripts/gate.mjs'], 'a guide kept only as CLAUDE.md is checked too');
+});
+
 test('the CLI runs through a linked skill folder and keeps its exit codes', () => {
   const linkRoot = mkdtempSync(join(tmpdir(), 'audit-link-'));
   const link = join(linkRoot, 'scripts');
@@ -133,6 +159,7 @@ test('the CLI runs through a linked skill folder and keeps its exit codes', () =
     assert.equal(JSON.parse(json.stdout).notes, 1);
     assert.equal(cli(red, '--kind', 'web').status, 2);
     assert.equal(cli(join(red, 'absent')).status, 2);
+    assert.equal(cli(red, '--since', 'HEAD').status, 2, 'a commit the repository does not have is a broken run');
     assert.match(cli('--rules').stdout, /^R1 /m);
   } finally {
     rmSync(linkRoot, { recursive: true, force: true });
