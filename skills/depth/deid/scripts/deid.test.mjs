@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtempSync, mkdirSync, readFileSync, rmSync, statSync, symlinkSync, utimesSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdtempSync, mkdirSync, readFileSync, rmSync, statSync, symlinkSync, utimesSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { spawnSync } from 'node:child_process';
@@ -148,6 +148,67 @@ test('a file that is not UTF-8 text is reported and never rewritten', () => {
   assert.match(readFileSync(join(root, 'a.bin'), 'latin1'), /Jane Roe/);
 });
 
+test('a needle in a file or folder name is reported masked, and apply renames it from the decision file', () => {
+  const root = tree({ 'clients/jane-roe/brief.md': 'nothing here\n', 'clients/jane-roe/notes.md': 'Jane Roe called\n', 'other.md': 'the client\n' });
+  const needles = records('needles.json', [{ label: 'person.slug', value: 'jane-roe' }, { label: 'person.name', value: 'Jane Roe' }]);
+  const run = cli('scan', root, '--needles', needles, '--no-git');
+  assert.equal(run.status, 3);
+  assert.match(run.out, /clients\/<person\.slug>\/brief\.md \(path\)  person\.slug/);
+  assert.match(run.out, /clients\/<person\.slug>\/notes\.md:1:1  person\.name/);
+  assert.doesNotMatch(run.out, /jane|Jane/);
+  const decisions = records('decisions.json', [{ needle: 'person.slug', replace: 'client-a' }, { needle: 'person.name', replace: 'The client' }]);
+  const applied = cli('apply', root, '--needles', needles, '--decisions', decisions, '--no-git');
+  assert.equal(applied.status, 0, applied.out);
+  assert.match(applied.out, /renamed clients\/<person\.slug>\/brief\.md to clients\/client-a\/brief\.md/);
+  assert.doesNotMatch(applied.out, /jane|Jane/);
+  assert.equal(readFileSync(join(root, 'clients/client-a/brief.md'), 'utf8'), 'nothing here\n');
+  assert.equal(readFileSync(join(root, 'clients/client-a/notes.md'), 'utf8'), 'The client called\n');
+  assert.ok(!existsSync(join(root, 'clients/jane-roe')), 'the emptied folder is removed');
+  assert.equal(cli('scan', root, '--needles', needles, '--decisions', decisions, '--no-git').status, 0);
+});
+
+test('a rename onto a path that already exists is a broken decision file: exit 2 and nothing moves', () => {
+  const root = tree({ 'jane-roe.md': 'a\n', 'client.md': 'b\n' });
+  const needles = records('needles.json', [{ label: 'person.slug', value: 'jane-roe' }]);
+  const run = cli('apply', root, '--needles', needles, '--decisions', records('d.json', [{ needle: 'person.slug', replace: 'client' }]), '--no-git');
+  assert.equal(run.status, 2);
+  assert.doesNotMatch(run.out, /jane/);
+  assert.equal(readFileSync(join(root, 'jane-roe.md'), 'utf8'), 'a\n');
+  assert.equal(readFileSync(join(root, 'client.md'), 'utf8'), 'b\n');
+  const nested = tree({ 'jane-roe/a.md': 'a\n' });
+  const emptied = cli('apply', nested, '--needles', needles, '--decisions', records('e.json', [{ needle: 'person.slug', replace: '' }]), '--no-git');
+  assert.equal(emptied.status, 2, 'a replacement that empties a folder name is refused');
+  assert.equal(readFileSync(join(nested, 'jane-roe/a.md'), 'utf8'), 'a\n');
+});
+
+test('a UTF-16 file with a byte-order mark is searched as text, and every file that is not UTF-8 text is listed even without a hit', () => {
+  const utf16 = Buffer.concat([Buffer.from([0xff, 0xfe]), Buffer.from('Contact Jane Roe\r\n', 'utf16le')]);
+  const root = tree({
+    'notes.txt': utf16,
+    'roster.csv': Buffer.from([0xb1, 0xe8, 0xb9, 0xce, 0xbc, 0xf6, 0x0a]),
+    'clean.md': 'the operator\n',
+  });
+  const needles = records('needles.json', [{ label: 'person.name', value: 'Jane Roe' }]);
+  const run = cli('scan', root, '--needles', needles, '--no-git', '--json');
+  assert.equal(run.status, 3);
+  const result = run.json();
+  assert.deepEqual(result.hits.map((h) => h.file + ':' + h.binary), ['notes.txt:true']);
+  assert.deepEqual(result.notText.map((f) => f.file + ':' + f.read).sort(), ['notes.txt:utf-16le', 'roster.csv:bytes']);
+  const text = cli('scan', root, '--needles', needles, '--no-git');
+  assert.match(text.out, /roster\.csv \(not UTF-8 text/);
+  const decisions = records('decisions.json', [{ needle: 'person.name', replace: 'the operator' }]);
+  assert.equal(cli('apply', root, '--needles', needles, '--decisions', decisions, '--no-git').status, 3);
+  assert.deepEqual(readFileSync(join(root, 'notes.txt')), utf16);
+});
+
+test('a Unicode property escape is refused, and lookarounds on a script\'s letters bound a short name where \\b cannot', () => {
+  const root = tree({ 'a.md': '담당: 민수 님에게\n', 'b.md': '민수진 님\n' });
+  assert.equal(cli('scan', root, '--needles', records('p.json', [{ label: 'owner.given-ko', value: '(?<!\\p{L})민수(?!\\p{L})', regex: true }]), '--no-git').status, 2);
+  const run = cli('scan', root, '--needles', records('n.json', [{ label: 'owner.given-ko', value: '(?<![가-힣])민수(?![가-힣])', regex: true }]), '--no-git', '--json');
+  assert.equal(run.status, 3);
+  assert.deepEqual(run.json().hits.map((h) => h.file), ['a.md']);
+});
+
 test('the needle and decision files are never scanned when they sit inside the tree', () => {
   const root = tree({ 'a.txt': 'the operator\n' });
   writeFileSync(join(root, 'needles.local.json'), JSON.stringify([{ label: 'person.name', value: 'Jane Roe' }]));
@@ -184,7 +245,7 @@ test('history reports the commit that introduced each needle and the messages th
   assert.equal(git(root, 'status', '--porcelain'), '');
   const text = cli('history', root, '--needles', needles);
   assert.doesNotMatch(text.out, /Jane/);
-  assert.match(text.out, /re0-git/);
+  assert.match(text.out, /reword only the listed commits' messages.*\/re0-git.*interactive rebase/);
   assert.match(text.out, /force push/);
 });
 

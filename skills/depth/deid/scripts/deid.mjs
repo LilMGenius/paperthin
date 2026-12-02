@@ -1,12 +1,13 @@
 #!/usr/bin/env node
-// Find one person's or one organization's values (needles) in a shared tree, replace them from a recorded decision file, and
-// list where the history a clone receives carries them. Output names each needle by its label, never by its value.
+// Find one person's or one organization's values (needles) in a shared tree's file contents and paths, replace them from a
+// recorded decision file, and list where the history a clone receives carries them. Output names each needle by its label,
+// never by its value.
 // Usage: node deid.mjs scan <root> --needles <file> [--decisions <file>] [--no-git] [--json]
 //        node deid.mjs apply <root> --needles <file> --decisions <file> [--no-git] [--json]
 //        node deid.mjs history <root> --needles <file> [--decisions <file>] [--rev <rev>]... [--json]
 // Exit codes: 0 nothing left to decide; 3 a hit remains (scan, apply) or history carries a needle; 2 usage or a broken input file.
-import { existsSync, readFileSync, readdirSync, realpathSync, renameSync, statSync, writeFileSync } from 'node:fs';
-import { join, relative, resolve, sep } from 'node:path';
+import { existsSync, mkdirSync, readFileSync, readdirSync, realpathSync, renameSync, rmdirSync, statSync, writeFileSync } from 'node:fs';
+import { dirname, join, relative, resolve, sep } from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { parseArgs } from 'node:util';
@@ -40,6 +41,8 @@ export function loadNeedles(file) {
     labels.add(row.label);
     if (typeof row.value !== 'string' || !row.value) throw new InputError('needle ' + row.label + ' has no value');
     if (!row.regex && row.value.trim().length < MIN_LENGTH) throw new InputError('needle ' + row.label + ' is shorter than ' + MIN_LENGTH + ' characters, too short to mean one value; write it as a regex with boundaries');
+    // Without the u flag \p{L} matches the plain text p{L}, so the needle would quietly miss what it was written for.
+    if (row.regex && /(?:^|[^\\])(?:\\\\)*\\[pP]\{/.test(row.value)) throw new InputError('needle ' + row.label + ' uses a Unicode property escape, which this script reads as plain text; bound it with lookarounds on the letters of its script instead');
     let re;
     try {
       re = new RegExp(row.regex ? row.value : escapeRegExp(row.value), 'g' + (row.ci ? 'i' : ''));
@@ -133,17 +136,20 @@ export function listFiles(root, { useGit = true, exclude = [] } = {}) {
 
 const UTF8 = new TextDecoder('utf-8', { fatal: true });
 
-// Text is UTF-8 with no NUL byte; anything else is searched byte for byte as latin1 and only ever reported, never rewritten.
-// History decodes each past file the same way, so it finds what a scan of that file would.
+// Text is UTF-8 with no NUL byte. A file that opens with a UTF-16 byte-order mark is decoded as UTF-16, and anything else is
+// searched byte for byte as latin1; neither is ever rewritten. History decodes each past file the same way, so it finds what a
+// scan of that file would.
 function decodeText(bytes) {
+  if (bytes[0] === 0xff && bytes[1] === 0xfe) return { text: bytes.toString('utf16le', 2), binary: true, read: 'utf-16le' };
+  if (bytes[0] === 0xfe && bytes[1] === 0xff) return { text: Buffer.from(bytes.subarray(2, bytes.length - (bytes.length % 2))).swap16().toString('utf16le'), binary: true, read: 'utf-16be' };
   if (!bytes.includes(0)) {
     try {
-      return { text: UTF8.decode(bytes), binary: false };
+      return { text: UTF8.decode(bytes), binary: false, read: 'utf-8' };
     } catch (error) {
       if (!(error instanceof TypeError)) throw error;
     }
   }
-  return { text: bytes.toString('latin1'), binary: true };
+  return { text: bytes.toString('latin1'), binary: true, read: 'bytes' };
 }
 
 const readText = (path) => decodeText(readFileSync(path));
@@ -165,25 +171,35 @@ function position(starts, index) {
   return { line: lo + 1, column: index - starts[lo] + 1 };
 }
 
-const hitAt = (file, binary, starts, m) => (binary ? { file, line: 0, column: 0, label: m.label, binary: true } : { file, ...position(starts, m.start), label: m.label, binary: false });
+// A hit names its file in the masked form, since a path can spell a needle. A hit in the path itself has no line.
+const hitAt = (shown, binary, starts, m) => (binary ? { file: shown, line: 0, column: 0, label: m.label, binary: true } : { file: shown, ...position(starts, m.start), label: m.label, binary: false });
+const pathHit = (shown, m) => ({ file: shown, line: 0, column: 0, label: m.label, binary: false, path: true });
 
-// Every hit of every needle; a hit a keep decision covers is counted as kept rather than reported.
+// Every hit of every needle in each file's path and contents; a hit a keep decision covers is counted as kept rather than
+// reported. Every file that is not UTF-8 text is listed, hit or not, since a needle written in another encoding stays unseen.
 export function scan(root, needles, { decisions = [], useGit = true, exclude = [] } = {}) {
   const hits = [];
+  const notText = [];
   let kept = 0;
   const files = listFiles(root, { useGit, exclude });
   for (const file of files) {
-    const { text, binary } = readText(join(root, file));
+    const shown = mask(file, needles);
+    const { text, binary, read } = readText(join(root, file));
+    if (binary) notText.push({ file: shown, read });
     const starts = binary ? null : lineStarts(text);
     for (const needle of needles) {
+      for (const m of matches(needle, file)) {
+        if (decide(decisions, m.label, file)?.keep) kept++;
+        else hits.push(pathHit(shown, m));
+      }
       for (const m of matches(needle, text)) {
         if (decide(decisions, m.label, file)?.keep) kept++;
-        else hits.push(hitAt(file, binary, starts, m));
+        else hits.push(hitAt(shown, binary, starts, m));
       }
     }
   }
   hits.sort((a, b) => (a.file < b.file ? -1 : a.file > b.file ? 1 : a.line - b.line || a.column - b.column || (a.label < b.label ? -1 : 1)));
-  return { files: files.length, kept, hits };
+  return { files: files.length, kept, hits, notText };
 }
 
 // Overlapping hits resolve to the earliest, then the longest, so a full name is replaced before the first name inside it.
@@ -223,34 +239,81 @@ export function rewrite(text, needles, decisions, file) {
   return { text: out + text.slice(at), replaced, kept, open };
 }
 
+// A path is decided like text, with the path's own decisions; a file whose decided path differs is moved there. Every move is
+// planned before anything is written, and one that lands on an existing path, or on another move's, refuses the run.
+function planMoves(root, files, needles, decisions) {
+  const moves = [];
+  const open = [];
+  const targets = new Set();
+  let kept = 0;
+  for (const file of files) {
+    const result = rewrite(file, needles, decisions, file);
+    kept += result.kept;
+    for (const m of result.open) open.push(pathHit(mask(file, needles), m));
+    if (result.text === file) continue;
+    const to = result.text;
+    const parts = to.split('/');
+    if (parts.some((part) => !part.trim())) throw new InputError('apply would move ' + mask(file, needles) + ' to a path with an empty name in it; choose a replacement that leaves each name in the path');
+    const blocked = parts.some((_, i) => {
+      const at = join(root, ...parts.slice(0, i + 1));
+      return existsSync(at) && (i === parts.length - 1 || !statSync(at).isDirectory());
+    });
+    if (blocked || targets.has(to.toLowerCase())) throw new InputError('apply would move ' + mask(file, needles) + ' onto ' + mask(to, needles) + ', which another file already holds; choose a replacement that keeps paths apart');
+    targets.add(to.toLowerCase());
+    moves.push({ file, to });
+  }
+  return { moves, open, kept };
+}
+
+// A folder a move emptied is removed, up to the root.
+function pruneEmpty(root, dir) {
+  while (dir && dir !== '.') {
+    const full = join(root, dir);
+    if (!existsSync(full) || readdirSync(full).length) return;
+    rmdirSync(full);
+    dir = dirname(dir);
+  }
+}
+
 // A changed file is written beside its target and renamed over it, so a failed write leaves the old copy whole; an equal file
-// is never written. A file that is not UTF-8 text is only reported.
+// is never written. A file that is not UTF-8 text is only reported, though its path is still moved.
 export function apply(root, needles, decisions, { useGit = true, exclude = [] } = {}) {
   const changed = [];
   const unresolved = [];
-  let kept = 0;
-  for (const file of listFiles(root, { useGit, exclude })) {
+  const files = listFiles(root, { useGit, exclude });
+  const { moves, open, kept: pathsKept } = planMoves(root, files, needles, decisions);
+  let kept = pathsKept;
+  unresolved.push(...open);
+  for (const file of files) {
     const path = join(root, file);
+    const shown = mask(file, needles);
     const { text, binary } = readText(path);
     if (binary) {
       for (const m of needles.flatMap((n) => matches(n, text))) {
         if (decide(decisions, m.label, file)?.keep) kept++;
-        else unresolved.push(hitAt(file, true, null, m));
+        else unresolved.push(hitAt(shown, true, null, m));
       }
       continue;
     }
     const result = rewrite(text, needles, decisions, file);
     kept += result.kept;
     const starts = lineStarts(text);
-    for (const m of result.open) unresolved.push(hitAt(file, false, starts, m));
+    for (const m of result.open) unresolved.push(hitAt(shown, false, starts, m));
     if (result.text !== text) {
       const temp = path + '.deid-' + process.pid;
       writeFileSync(temp, result.text);
       renameSync(temp, path);
-      changed.push({ file, replaced: result.replaced });
+      changed.push({ file: shown, replaced: result.replaced });
     }
   }
-  return { changed, kept, unresolved };
+  const renamed = [];
+  for (const { file, to } of moves) {
+    mkdirSync(dirname(join(root, to)), { recursive: true });
+    renameSync(join(root, file), join(root, to));
+    pruneEmpty(root, dirname(file));
+    renamed.push({ file: mask(file, needles), to: mask(to, needles) });
+  }
+  return { changed, renamed, kept, unresolved };
 }
 
 const ABSENT = '000000';
@@ -357,18 +420,21 @@ export function history(root, needles, { decisions = [], revs = ['--all'] } = {}
   return { revs, commits, refs, needles: [...byLabel.values()].filter(found) };
 }
 
-const where = (h) => h.file + (h.binary ? ' (not UTF-8 text)' : ':' + h.line + ':' + h.column);
+const where = (h) => h.file + (h.path ? ' (path)' : h.binary ? ' (not UTF-8 text)' : ':' + h.line + ':' + h.column);
+const READ_AS = { 'utf-16le': 'read as UTF-16', 'utf-16be': 'read as UTF-16', bytes: 'searched byte for byte, so a needle in another encoding stays unseen' };
 
 function formatScan(result) {
   const out = result.hits.map((h) => where(h) + '  ' + h.label);
-  out.push(result.hits.length + ' hit(s) in ' + result.files + ' file(s); ' + result.kept + ' kept by decision');
+  for (const f of result.notText) out.push(f.file + ' (not UTF-8 text, ' + READ_AS[f.read] + ')');
+  out.push(result.hits.length + ' hit(s) in ' + result.files + ' file(s); ' + result.kept + ' kept by decision; ' + result.notText.length + ' file(s) not UTF-8 text, never rewritten');
   return out.join('\n');
 }
 
 function formatApply(result) {
   const out = result.changed.map((c) => 'rewrote ' + c.file + ' (' + c.replaced + ' replacement(s))');
-  for (const h of result.unresolved) out.push('open ' + where(h) + '  ' + h.label + (h.binary ? '  (never rewritten; decide it by hand)' : '  (no decision fits)'));
-  out.push(result.changed.length + ' file(s) rewritten; ' + result.kept + ' kept by decision; ' + result.unresolved.length + ' hit(s) still open');
+  for (const r of result.renamed) out.push('renamed ' + r.file + ' to ' + r.to);
+  for (const h of result.unresolved) out.push('open ' + where(h) + '  ' + h.label + (h.binary ? '  (never rewritten; hand it to a person)' : '  (no decision fits)'));
+  out.push(result.changed.length + ' file(s) rewritten; ' + result.renamed.length + ' renamed; ' + result.kept + ' kept by decision; ' + result.unresolved.length + ' hit(s) still open');
   return out.join('\n');
 }
 
@@ -384,7 +450,7 @@ function formatHistory(result) {
   }
   out.push(result.commits + ' commit(s) and ' + result.refs + ' ref(s) read from ' + result.revs.join(' ') + '; ' + result.needles.length + ' needle(s) found in history; nothing was rewritten');
   if (result.needles.some((e) => e.content.length || e.paths.length || e.identities.length || e.refs.length)) out.push('Past file contents, paths, author or committer identities or refs carry needles. Removing them means rewriting every listed commit and its descendants with a history-rewriting tool, renaming or re-creating each listed ref, then a force push of each ref; clones, forks and the host may still serve the old commits. That decision is the owner\'s, and this scan ran none of it.');
-  if (result.needles.some((e) => e.messages.length)) out.push('Commit messages carry needles: hand the listed commits to the human to run /re0-git.');
+  if (result.needles.some((e) => e.messages.length)) out.push('Commit messages carry needles: the human can reword only the listed commits\' messages, leaving contents, identities and refs as they are, with /re0-git where it is installed or else an interactive rebase that rewords each listed commit.');
   return out.join('\n');
 }
 
