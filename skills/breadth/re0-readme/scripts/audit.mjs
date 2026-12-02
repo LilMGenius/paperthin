@@ -7,7 +7,7 @@
 // Exit codes: 0 no fail finding; 1 a fail finding, any finding under --strict, or no AGENTS.md; 2 usage or an unreadable input.
 import { spawnSync } from 'node:child_process';
 import { existsSync, readFileSync, readdirSync, realpathSync, statSync } from 'node:fs';
-import { basename, join } from 'node:path';
+import { basename, dirname, isAbsolute, join, relative } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { parseArgs } from 'node:util';
 
@@ -71,6 +71,26 @@ function dimensions(b) {
 
 // The files whose fields a host shows on the repository page, in the order a field is taken from.
 export const HOST_MANIFESTS = ['package.json', '.claude-plugin/plugin.json', '.claude-plugin/marketplace.json', '.codex-plugin/plugin.json', '.cursor-plugin/plugin.json'];
+// The host audit's rule table. "fail" exits 1, "review" asks a person to compare two values and fails only under --strict,
+// "option" is a trade-off offered to the owner that never fails.
+export const HOST_RULES = Object.freeze([
+  { id: 'H1', sev: 'review', why: 'the description reads differently from the README opening' },
+  { id: 'H2', sev: 'review', why: 'a topic breaks GitHub\'s topic rules (lowercase letters, digits, hyphens, at most 50 characters)' },
+  { id: 'H3', sev: 'review', why: 'more than 20 topics' },
+  { id: 'H4', sev: 'review', why: 'no homepage on the page or in the manifests' },
+  { id: 'H5', sev: 'option', why: 'no custom social preview, which keeps the default card with live counts' },
+  { id: 'H6', sev: 'review', why: 'community profile gaps' },
+  { id: 'H7', sev: 'review', why: 'README past 500 KiB' },
+  { id: 'H8', sev: 'review', why: 'social preview not a PNG, JPEG or GIF under 1 MB of at least 640x320' },
+  { id: 'H9', sev: 'fail', why: 'description missing' },
+  { id: 'H10', sev: 'fail', why: 'topics missing while no manifest carries keywords' },
+  { id: 'H11', sev: 'fail', why: 'description differs from the first manifest description' },
+  { id: 'H12', sev: 'fail', why: 'topics differ from the manifests\' keywords beside the kind\'s fixed topics' },
+  { id: 'H13', sev: 'fail', why: 'homepage differs from the first manifest homepage' },
+  { id: 'H14', sev: 'fail', why: 'a manifest description is neither the first one nor package.json\'s longDescription' },
+  { id: 'H15', sev: 'fail', why: 'a keyword one manifest carries and another keyword-carrying manifest lacks' },
+  { id: 'H16', sev: 'fail', why: 'the manifests carry more than the 20 keywords GitHub keeps as topics' },
+]);
 // A topic every repository of a kind carries, whatever its keywords say.
 const KIND_TOPICS = { skills: ['agent-skills'], cli: ['cli'], library: [], app: [] };
 
@@ -100,16 +120,16 @@ function manifestFindings(manifests, add) {
   const lead = present.map((f) => manifests[f].description).find((v) => typeof v === 'string' && v.trim());
   for (const f of present) {
     const d = manifests[f].description;
-    if (typeof d === 'string' && d !== lead && d !== pkg.longDescription) add('M1', 'Manifests disagree on the description: ' + f, 'fail');
+    if (typeof d === 'string' && d !== lead && d !== pkg.longDescription) add('H14', 'Manifests disagree on the description: ' + f);
   }
   const withKeywords = present.filter((f) => Array.isArray(manifests[f].keywords));
   const all = [...new Set(withKeywords.flatMap((f) => manifests[f].keywords.map(toTopic)))];
   for (const f of withKeywords) {
     const own = new Set(manifests[f].keywords.map(toTopic));
     const lacks = all.filter((k) => !own.has(k));
-    if (lacks.length) add('M1', 'Manifests disagree on keywords: ' + f + ' lacks ' + lacks.join(', '), 'fail');
+    if (lacks.length) add('H15', 'Manifests disagree on keywords: ' + f + ' lacks ' + lacks.join(', '));
   }
-  if (all.length > 20) add('M2', 'More than 20 keywords: GitHub keeps 20 topics, so trim the manifests', 'fail');
+  if (all.length > 20) add('H16', 'More than 20 keywords: GitHub keeps 20 topics, so trim the manifests');
 }
 
 // The repository's own GitHub page is no homepage.
@@ -130,6 +150,25 @@ export function readManifests(name, run = spawnSync) {
   const pkg = manifests['package.json'];
   const kind = skills.status === 0 ? 'skills' : pkg?.bin ? 'cli' : pkg ? 'library' : 'app';
   return { manifests, kind };
+}
+
+// Read the same manifests from a local root, so the About projects from manifests a run fixed before they are pushed.
+export function readLocalManifests(root) {
+  if (!isDir(root)) throw new InputError('not a directory: ' + root);
+  const manifests = {};
+  for (const file of HOST_MANIFESTS) {
+    if (!existsSync(join(root, file))) continue;
+    try { manifests[file] = JSON.parse(readFileSync(join(root, file), 'utf8')); } catch { throw new InputError(file + ' does not parse'); }
+  }
+  return { manifests, kind: detectKind(root) };
+}
+
+// What the host serves, beside the manifests from the root when one is given and from the default branch otherwise.
+export function readSurface(name, { root, kind } = {}, run = spawnSync, fetcher = fetchImage) {
+  const source = root === undefined ? null : readLocalManifests(root);
+  const surface = Object.assign(readHost(name, run, fetcher), source ?? readManifests(name, run));
+  if (kind !== undefined) surface.kind = kind;
+  return surface;
 }
 
 // Write the About the manifests imply; returns the gh commands it ran.
@@ -157,8 +196,7 @@ export function fixHost(name, surface, run = spawnSync) {
 export function auditHost(surface, { strict = false, name = '' } = {}) {
   const findings = [];
   const options = [];
-  // A review finding asks a person to compare two values; a fail finding is a value the repository's page lacks.
-  const add = (id, text, sev = 'review') => findings.push({ id, text, sev });
+  const add = (id, text) => findings.push({ id, text, sev: HOST_RULES.find((r) => r.id === id).sev });
   const offer = (id, text) => options.push({ id, text });
   // The opening is compared as GitHub renders it: a <br> is a line break and emphasis markers are not text.
   const rendered = (line) => line.replace(/<br\s*\/?>/gi, ' ').replace(/(\*\*|__|\*|_)(?=\S)([^*_]*?\S)\1/g, '$2');
@@ -170,15 +208,15 @@ export function auditHost(surface, { strict = false, name = '' } = {}) {
   const manifests = surface.manifests || {};
   const want = HOST_MANIFESTS.some((f) => manifests[f]) ? projectHost(manifests, surface.kind) : null;
   if (want) manifestFindings(manifests, add);
-  if (!surface.description?.trim()) add('H9', 'Description missing: ' + (want?.description ? 'write the manifest description' : 'write it from the README opening'), 'fail');
-  else if (want?.description && surface.description !== want.description) add('H11', 'Description differs from the manifest description: ' + want.description, 'fail');
+  if (!surface.description?.trim()) add('H9', 'Description missing: ' + (want?.description ? 'write the manifest description' : 'write it from the README opening'));
+  else if (want?.description && surface.description !== want.description) add('H11', 'Description differs from the manifest description: ' + want.description);
   else if (surface.description !== sentence) add('H1', 'Review description against README opening and claims');
   if (want?.topics.length) {
     const missing = want.topics.filter((t) => !surface.topics.includes(t));
     const extra = surface.topics.filter((t) => !want.topics.includes(t));
-    if (missing.length || extra.length) add('H12', 'Topics differ from the manifests\' keywords:' + (missing.length ? ' missing ' + missing.join(', ') : '') + (extra.length ? (missing.length ? ';' : '') + ' extra ' + extra.join(', ') : ''), 'fail');
-  } else if (!surface.topics.length) add('H10', 'Topics missing: add keywords to the manifests, or topics from what the README says the repository is', 'fail');
-  if (want?.homepage && !selfPage(want.homepage, name) && surface.homepage !== want.homepage) add('H13', 'Homepage differs from the manifest homepage: ' + want.homepage, 'fail');
+    if (missing.length || extra.length) add('H12', 'Topics differ from the manifests\' keywords:' + (missing.length ? ' missing ' + missing.join(', ') : '') + (extra.length ? (missing.length ? ';' : '') + ' extra ' + extra.join(', ') : ''));
+  } else if (!surface.topics.length) add('H10', 'Topics missing: add keywords to the manifests, or topics from what the README says the repository is');
+  if (want?.homepage && !selfPage(want.homepage, name) && surface.homepage !== want.homepage) add('H13', 'Homepage differs from the manifest homepage: ' + want.homepage);
   if (surface.topics.some(t => !/^[a-z0-9-]+$/.test(t) || t.length > 50)) add('H2', 'Invalid topic');
   if (surface.topics.length > 20) add('H3', 'More than 20 topics');
   if (!surface.homepage && !(want?.homepage && !selfPage(want.homepage, name))) add('H4', 'Homepage missing');
@@ -340,14 +378,15 @@ export function parse(text) {
   return { lines, fences };
 }
 
-function scan(root, file, kind, rules) {
+// A guide kept only as CLAUDE.md is scanned under the AGENTS.md rules, so `as` names the rules a file answers to.
+function scan(root, file, kind, rules, as = file) {
   const path = join(root, file);
   if (!existsSync(path)) return { file, missing: true, hits: [] };
   const bytes = readFileSync(path);
   const text = bytes.toString('utf8');
   const { lines, fences } = parse(text);
   const hits = [];
-  if (file === 'AGENTS.md') {
+  if (as === 'AGENTS.md') {
     const add = (id, line, detail) => {
       const rule = rules.find((r) => r.id === id);
       if (rule.sev[kind] !== 'off') hits.push({ line, id, sev: rule.sev[kind], why: rule.why, text: detail });
@@ -360,10 +399,10 @@ function scan(root, file, kind, rules) {
     const count = lines.length - (text.endsWith('\n') ? 1 : 0);
     if (count > GUIDE_LINES) add('A6', GUIDE_LINES + 1, count + ' lines');
   }
-  const live = rules.filter((r) => r.file === file && r.re && r.sev[kind] !== 'off');
+  const live = rules.filter((r) => r.file === as && r.re && r.sev[kind] !== 'off');
   for (const line of lines) {
     if (!line.raw.trim()) continue;
-    if (line.code && (file === 'AGENTS.md' || kind !== 'app')) continue;
+    if (line.code && (as === 'AGENTS.md' || kind !== 'app')) continue;
     for (const r of live) if (r.re.test(line.raw)) hits.push({ line: line.n, id: r.id, sev: r.sev[kind], why: r.why, text: line.raw.trim().slice(0, 120) });
   }
   const r9 = rules.find((r) => r.id === 'R9');
@@ -422,7 +461,7 @@ function scan(root, file, kind, rules) {
 // The files a host or registry reads before any person opens README: the package manifest, the plugin and marketplace
 // manifests and each skill's agents/openai.yaml. One repository answers to one name in all of them, its addresses point
 // at its own origin, and a plugin lists exactly the skill folders it ships.
-export const MANIFESTS = Object.freeze(['package.json', '.claude-plugin/plugin.json', '.claude-plugin/marketplace.json', '.codex-plugin/plugin.json', '.agents/plugins/marketplace.json']);
+export const MANIFESTS = Object.freeze(['package.json', '.claude-plugin/plugin.json', '.claude-plugin/marketplace.json', '.codex-plugin/plugin.json', '.cursor-plugin/plugin.json', '.agents/plugins/marketplace.json']);
 export const MANIFEST_RULES = Object.freeze([
   { id: 'M1', why: 'a manifest name differs from the repository name' },
   { id: 'M2', why: 'a manifest address names another repository of the same owner' },
@@ -537,20 +576,23 @@ export function audit(root, { kind, loopDirs = [], strict = false, since } = {})
   const localDirs = [...new Set([...ignoredDotDirs(root), ...loopDirs])];
   const rules = buildRules(localDirs);
   const readme = scan(root, 'README.md', resolvedKind, rules);
-  const agents = scan(root, 'AGENTS.md', resolvedKind, rules);
+  // With no AGENTS.md, a CLAUDE.md is the guide an agent reads, so it is audited while the missing AGENTS.md still fails.
+  const agentsMissing = !existsSync(join(root, 'AGENTS.md'));
+  const agents = scan(root, agentsMissing && existsSync(join(root, 'CLAUDE.md')) ? 'CLAUDE.md' : 'AGENTS.md', resolvedKind, rules, 'AGENTS.md');
   const manifests = auditManifests(root);
   const llms = auditLlms(root, resolvedKind, rules);
   const dropped = since === undefined ? null : auditDropped(root, since);
   const failing = (hit) => hit.sev === 'fail' || (strict && (hit.sev === 'note' || hit.sev === 'warn'));
   const all = [...readme.hits, ...agents.hits, ...manifests.hits, ...llms.hits, ...(dropped ? dropped.hits : [])];
   for (const hit of all) hit.failing = failing(hit);
-  const fails = all.filter((hit) => hit.failing).length + (agents.missing ? 1 : 0);
+  const fails = all.filter((hit) => hit.failing).length + (agentsMissing ? 1 : 0);
   const notes = all.length - all.filter((hit) => hit.failing).length;
-  return { root, kind: resolvedKind, kindSource: kind ? 'given' : 'detected', strict, localDirs, readme, agents, manifests, llms, dropped, fails, notes, ok: fails === 0 };
+  return { root, kind: resolvedKind, kindSource: kind ? 'given' : 'detected', strict, localDirs, readme, agents, agentsMissing, manifests, llms, dropped, fails, notes, ok: fails === 0 };
 }
 
 export function format(result) {
   const out = ['kind ' + result.kind + ' (' + result.kindSource + ')' + (result.strict ? ', strict' : '')];
+  if (result.agentsMissing && result.agents.file === 'CLAUDE.md') out.push('AGENTS.md: missing (CLAUDE.md read as the agent guide)');
   for (const r of [result.readme, result.agents]) {
     if (r.missing) {
       out.push(r.file + ': missing' + (r.file === 'AGENTS.md' ? ' (agent material in README usually means this file does not exist yet)' : ''));
@@ -578,6 +620,17 @@ export function format(result) {
   return out.join('\n');
 }
 
+// This skill's own folder is never the repository a request is about, yet run from it a missing or relative root lands
+// there. A gate copy beside a repository's own scripts has no re0-readme SKILL.md above it, so it audits where it runs.
+function inOwnSkill(root) {
+  const skill = dirname(dirname(realpathSync(fileURLToPath(import.meta.url))));
+  const doc = join(skill, 'SKILL.md');
+  if (!existsSync(doc) || !/^name:\s*re0-readme\s*$/m.test(readFileSync(doc, 'utf8')) || !existsSync(root)) return false;
+  const within = relative(skill, realpathSync(root));
+  return !within.startsWith('..') && !isAbsolute(within);
+}
+const OWN_SKILL = 'audit: name the repository root by its absolute path; this root is inside the skill\'s own folder\n' + USAGE;
+
 export function main(argv) {
   let values;
   let positionals;
@@ -598,12 +651,21 @@ export function main(argv) {
     return 0;
   }
   if (values.host !== undefined) {
-    if (positionals.length || values.kind !== undefined || values['loop-dir'].length || values.since !== undefined || values.rules) {
-      console.error('host cannot be combined with a root, --kind, --loop-dir, --since or --rules');
+    if (positionals.length > 1 || values['loop-dir'].length || values.since !== undefined || values.rules) {
+      console.error('host takes one repository root at most and cannot be combined with --loop-dir, --since or --rules');
+      return 2;
+    }
+    if (values.kind !== undefined && !KINDS.includes(values.kind)) {
+      console.error('audit: kind must be one of ' + KINDS.join(', ') + '\n' + USAGE);
+      return 2;
+    }
+    if (positionals.length && inOwnSkill(positionals[0])) {
+      console.error(OWN_SKILL);
       return 2;
     }
     try {
-      const read = () => Object.assign(readHost(values.host), readManifests(values.host));
+      // A root supplies the manifests, so the About projects from what this run fixed before it is pushed.
+      const read = () => readSurface(values.host, { root: positionals[0], kind: values.kind });
       let surface = read();
       // --fix writes the About the manifests imply, then audits what the host serves after the write.
       const ran = values.fix ? fixHost(values.host, surface) : [];
@@ -622,10 +684,15 @@ export function main(argv) {
     for (const r of buildRules([])) console.log(r.id + '  ' + r.file.padEnd(9) + ' ' + KINDS.map((k) => k + '=' + r.sev[k]).join(' ') + '  ' + r.why);
     for (const r of MANIFEST_RULES) console.log(r.id + '  manifests ' + KINDS.map((k) => k + '=fail').join(' ') + '  ' + r.why);
     console.log(DROP_RULE.id + '  --since   ' + KINDS.map((k) => k + '=note').join(' ') + '  ' + DROP_RULE.why);
+    for (const r of HOST_RULES) console.log(r.id + '  --host    ' + KINDS.map((k) => k + '=' + r.sev).join(' ') + '  ' + r.why);
     return 0;
   }
   if (positionals.length > 1) {
     console.error('one repository root at most\n' + USAGE);
+    return 2;
+  }
+  if (inOwnSkill(positionals[0] ?? process.cwd())) {
+    console.error(OWN_SKILL);
     return 2;
   }
   let result;
