@@ -1,6 +1,7 @@
 #!/usr/bin/env node
 // Report the lines of a repository's README.md written for an agent, the lines of its AGENTS.md written for a person, and
-// the manifests (package.json, plugin and marketplace files, agents/openai.yaml) whose names or addresses disagree.
+// the manifests (package.json, plugin and marketplace files, agents/openai.yaml) whose names or addresses disagree, and
+// the llms.txt entries a web chat cannot fetch.
 // The rules are one table with stable ids; every matching rule is reported, sorted by file, line and id.
 // Usage: node audit.mjs [<repo-root>] [--kind app|cli|library|skills] [--loop-dir <name>]... [--since <commit>] [--host <owner/repo> [--fix]] [--strict] [--json] [--rules]
 // Exit codes: 0 no fail finding; 1 a fail finding, any finding under --strict, or no AGENTS.md; 2 usage or an unreadable input.
@@ -238,6 +239,7 @@ const LOCAL_FILE = '\\.local\\.(md|json|txt|log|sqlite)\\b|\\*\\.local\\*';
 const CHECK_WORDS = /^(\$\s*)?(pnpm|npm|yarn|bun|corepack|npx|cargo|make|go|python3?|uv)\s+(run\s+|-r\s+)?(check|lint|test|typecheck|verify|sweep|walk|gate|audit)/i;
 const README_SEV = { app: 'fail', cli: 'note', library: 'note', skills: 'note' };
 const AGENTS_SEV = { app: 'fail', cli: 'fail', library: 'fail', skills: 'fail' };
+const LLMS_SEV = AGENTS_SEV;
 // A host loads the agent guide whole every session, up to a cap: one stops adding instruction files once their combined
 // size reaches 32 KiB by default, so nested guides along the path share that room, and another's docs target under 200
 // lines per file because longer ones reduce adherence. Both counts are the repository's own share, never the whole load.
@@ -267,7 +269,48 @@ export function buildRules(localDirs) {
     rule('A4', 'AGENTS.md', 'an instruction phrased for a player or end user', /^(press|tap|drag|walk|click)\s+(the\s+)?[A-Z][^\x60{}<>]{0,50}$/im, AGENTS_SEV),
     rule('A5', 'AGENTS.md', 'larger than the ' + GUIDE_BYTES + ' bytes a host loads, so the rest is never read', null, AGENTS_SEV),
     rule('A6', 'AGENTS.md', 'longer than ' + GUIDE_LINES + ' lines, where adherence drops', null, { app: 'warn', cli: 'warn', library: 'warn', skills: 'warn' }),
+    rule('L1', 'llms.txt', 'an entry names a file this repository does not have', null, LLMS_SEV),
+    rule('L2', 'llms.txt', 'an entry reaches a file of this repository by a relative path or a page, not its absolute raw address', null, LLMS_SEV),
+    rule('L3', 'llms-full.txt', 'a full copy of the docs beside llms.txt, which a plugin directory\'s validator fetches and can time out on', null, { app: 'note', cli: 'note', library: 'note', skills: 'fail' }),
   ];
+}
+
+// llms.txt is the plain-text entry a web chat is handed instead of the repository page. Its reader fetches each entry
+// as written: GitHub's robots.txt bars its /raw/ and /tree/ pages, a file page is hundreds of KB of HTML, and a relative
+// link resolves against whatever page the reader was handed, so an entry into this repository is its absolute raw
+// address. A full copy of every doc in one file grows with the repository, and a plugin directory's validator fetches it
+// too: an llms-full.txt carrying every skill (337 KB) made one time out (504 at 47 s with it, 200 at 20 s without).
+export function auditLlms(root, kind, rules, repo = repositoryName(root)) {
+  const hits = [];
+  const add = (id, file, line, text) => {
+    const rule = rules.find((r) => r.id === id);
+    if (rule.sev[kind] !== 'off') hits.push({ file, line, id, sev: rule.sev[kind], why: rule.why, text });
+  };
+  const own = (owner, name) => name.toLowerCase() === repo.name.toLowerCase() && (!repo.owner || owner.toLowerCase() === repo.owner.toLowerCase());
+  const index = join(root, 'llms.txt');
+  if (existsSync(index)) {
+    readFileSync(index, 'utf8').split(/\r?\n/).forEach((raw, i) => {
+      for (const [, angled, bare] of raw.matchAll(/\]\(\s*(?:<([^>]+)>|([^)\s]+))(?:\s+"[^"]*")?\s*\)/g)) {
+        const target = angled ?? bare;
+        // After owner and repository an address holds the ref, then the path; a ref may hold slashes, so each split is a candidate.
+        const splits = (rest) => rest.split('/').slice(1).map((_, at, tail) => tail.slice(at).join('/'));
+        let paths = null;
+        let page = false;
+        const rawUrl = /^https:\/\/raw\.githubusercontent\.com\/([^/]+)\/([^/]+)\/([^?#]+)/i.exec(target);
+        const pageUrl = /^https:\/\/github\.com\/([^/]+)\/([^/]+)\/(?:blob|tree|raw)\/([^?#]+)/i.exec(target);
+        if (rawUrl && own(rawUrl[1], rawUrl[2])) paths = splits(rawUrl[3]);
+        else if (pageUrl && own(pageUrl[1], pageUrl[2])) [paths, page] = [splits(pageUrl[3]), true];
+        else if (!/^[a-z][a-z0-9+.-]*:|^#/i.test(target)) [paths, page] = [[target.replace(/[?#].*$/, '').replace(/^\.?\//, '')], true];
+        if (paths === null) continue;
+        if (page) add('L2', 'llms.txt', i + 1, target);
+        const decode = (path) => { try { return decodeURIComponent(path); } catch { return path; } };
+        if (!paths.some((path) => path && existsSync(join(root, decode(path))))) add('L1', 'llms.txt', i + 1, target);
+      }
+    });
+  }
+  if (existsSync(join(root, 'llms-full.txt'))) add('L3', 'llms-full.txt', 1, statSync(join(root, 'llms-full.txt')).size + ' bytes');
+  hits.sort((a, b) => a.file.localeCompare(b.file) || a.line - b.line || a.id.localeCompare(b.id));
+  return { file: 'llms', missing: false, hits };
 }
 
 // One pass over the file: prose lines and fenced blocks, each fence with its first command line.
@@ -496,13 +539,14 @@ export function audit(root, { kind, loopDirs = [], strict = false, since } = {})
   const readme = scan(root, 'README.md', resolvedKind, rules);
   const agents = scan(root, 'AGENTS.md', resolvedKind, rules);
   const manifests = auditManifests(root);
+  const llms = auditLlms(root, resolvedKind, rules);
   const dropped = since === undefined ? null : auditDropped(root, since);
   const failing = (hit) => hit.sev === 'fail' || (strict && (hit.sev === 'note' || hit.sev === 'warn'));
-  const all = [...readme.hits, ...agents.hits, ...manifests.hits, ...(dropped ? dropped.hits : [])];
+  const all = [...readme.hits, ...agents.hits, ...manifests.hits, ...llms.hits, ...(dropped ? dropped.hits : [])];
   for (const hit of all) hit.failing = failing(hit);
   const fails = all.filter((hit) => hit.failing).length + (agents.missing ? 1 : 0);
   const notes = all.length - all.filter((hit) => hit.failing).length;
-  return { root, kind: resolvedKind, kindSource: kind ? 'given' : 'detected', strict, localDirs, readme, agents, manifests, dropped, fails, notes, ok: fails === 0 };
+  return { root, kind: resolvedKind, kindSource: kind ? 'given' : 'detected', strict, localDirs, readme, agents, manifests, llms, dropped, fails, notes, ok: fails === 0 };
 }
 
 export function format(result) {
@@ -519,6 +563,12 @@ export function format(result) {
   const m = result.manifests;
   out.push('manifests: ' + (m.hits.length ? m.hits.length + ' fail' : 'clean') + ' (repository ' + m.repository + ')');
   for (const hit of m.hits) out.push('  FAIL ' + hit.id + ' ' + hit.file + ' ' + hit.why + ': ' + hit.text);
+  const l = result.llms;
+  if (l.hits.length) {
+    const failed = l.hits.filter((hit) => hit.failing).length;
+    out.push('llms.txt: ' + failed + ' fail, ' + (l.hits.length - failed) + ' note');
+    for (const hit of l.hits) out.push('  ' + (hit.failing ? 'FAIL ' : hit.sev + ' ') + hit.id + ' ' + hit.file + ' L' + hit.line + ' ' + hit.why + ': ' + hit.text);
+  }
   const d = result.dropped;
   if (d) {
     out.push('since ' + d.since + ': ' + (d.hits.length ? d.hits.length + ' dropped' : 'nothing dropped'));

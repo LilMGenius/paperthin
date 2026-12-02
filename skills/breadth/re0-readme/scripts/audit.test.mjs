@@ -118,6 +118,51 @@ test('an address naming another repository of the origin owner fails', () => {
   assert.deepEqual(audit(root, { kind: 'library' }).manifests.hits.map((h) => h.id + ' ' + h.text), ['M2 github.com/Me/old-kit']);
 });
 
+test('llms.txt reaches each file of the repository that exists at its absolute raw address', () => {
+  const root = repo({
+    'AGENTS.md': '# Agents\n', 'README.md': 'A kit.\n', 'docs/guide.md': 'Guide.\n',
+    'llms.txt': [
+      '# kit', '', '> A kit.', '',
+      '- [README.md](https://raw.githubusercontent.com/Me/kit/main/README.md): what it is',
+      '- [guide](docs/guide.md): setup',
+      '- [gone](https://raw.githubusercontent.com/Me/kit/main/docs/gone.md): removed',
+      '- [page](https://github.com/Me/kit/blob/main/docs/guide.md): a page',
+      '- [other](https://raw.githubusercontent.com/Other/thing/main/missing.md): another repository',
+      '- [spec](https://llmstxt.org/): the format',
+      '',
+    ].join('\n'),
+  });
+  spawnSync('git', ['init', '-q', root]);
+  spawnSync('git', ['-C', root, 'remote', 'add', 'origin', 'https://github.com/Me/kit.git']);
+  const result = audit(root, { kind: 'library' });
+  assert.deepEqual(ids(result.llms), ['L2:6', 'L1:7', 'L2:8']);
+  assert.equal(result.ok, false);
+  writeFileSync(join(root, 'llms.txt'), '# kit\n\n- [README.md](https://raw.githubusercontent.com/Me/kit/main/README.md): what it is\n- [guide](https://raw.githubusercontent.com/me/KIT/main/docs/guide.md): setup\n');
+  const clean = audit(root, { kind: 'library' });
+  assert.deepEqual(clean.llms.hits, []);
+  assert.equal(clean.ok, true);
+  writeFileSync(join(root, 'llms.txt'), [
+    '- [ref with a slash](https://raw.githubusercontent.com/Me/kit/release/next/docs/guide.md): setup',
+    '- [titled](https://raw.githubusercontent.com/Me/kit/main/README.md "the readme"): what it is',
+    '- [angled](<https://raw.githubusercontent.com/Me/kit/main/docs/gone.md>): removed',
+    '- [titled and gone](https://raw.githubusercontent.com/Me/kit/main/gone.md "gone"): removed',
+    '',
+  ].join('\n'));
+  assert.deepEqual(ids(audit(root, { kind: 'library' }).llms), ['L1:3', 'L1:4']);
+});
+
+test('a full copy beside llms.txt fails a skills repository and is a note elsewhere', () => {
+  const files = { 'AGENTS.md': '# Agents\n', 'README.md': 'A kit.\n', 'llms-full.txt': '# every file\n' };
+  const skills = audit(repo(files), { kind: 'skills' });
+  assert.deepEqual(skills.llms.hits.map((h) => h.id + ' ' + h.file + ' ' + h.sev), ['L3 llms-full.txt fail']);
+  assert.equal(skills.ok, false);
+  const library = audit(repo(files), { kind: 'library' });
+  assert.equal(library.ok, true);
+  assert.equal(library.notes, 1);
+  const none = audit(repo({ 'AGENTS.md': '# Agents\n', 'README.md': 'A kit.\n' }), { kind: 'skills' });
+  assert.deepEqual(none.llms.hits, [], 'a repository without llms.txt is not asked for one');
+});
+
 test('a rewrite that drops a fact the old files held reports it since the given commit', () => {
   const root = repo({
     'README.md': 'A tool.\n\nRead the [guide](docs/guide.md) and https://example.com/spec.\n\n\x60\x60\x60\nnpx tool init\n\x60\x60\x60\n',
@@ -161,6 +206,7 @@ test('the CLI runs through a linked skill folder and keeps its exit codes', () =
     assert.equal(cli(join(red, 'absent')).status, 2);
     assert.equal(cli(red, '--since', 'HEAD').status, 2, 'a commit the repository does not have is a broken run');
     assert.match(cli('--rules').stdout, /^R1 /m);
+    assert.match(cli('--rules').stdout, /^L3  llms-full\.txt app=note cli=note library=note skills=fail /m);
   } finally {
     rmSync(linkRoot, { recursive: true, force: true });
   }
