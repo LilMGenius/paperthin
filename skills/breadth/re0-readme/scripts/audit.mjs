@@ -3,16 +3,18 @@
 // the manifests (package.json, plugin and marketplace files, agents/openai.yaml) whose names or addresses disagree, and
 // the llms.txt entries a web chat cannot fetch.
 // The rules are one table with stable ids; every matching rule is reported, sorted by file, line and id.
-// Usage: node audit.mjs [<repo-root>] [--kind app|cli|library|skills] [--loop-dir <name>]... [--since <commit>] [--host <owner/repo> [--fix]] [--strict] [--json] [--rules]
+// Usage: node audit.mjs [<repo-root>] [--kind app|cli|library|skills] [--loop-dir <name>]... [--since <commit>] [--strict] [--json] [--rules]
+//        node audit.mjs [<repo-root>] --host <owner/repo> [--kind app|cli|library|skills] [--fix] [--strict] [--json]
 // Exit codes: 0 no fail finding; 1 a fail finding, any finding under --strict, or no AGENTS.md; 2 usage or an unreadable input.
 import { spawnSync } from 'node:child_process';
 import { existsSync, readFileSync, readdirSync, realpathSync, statSync } from 'node:fs';
-import { basename, dirname, isAbsolute, join, relative } from 'node:path';
+import { basename, dirname, isAbsolute, join, relative, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { parseArgs } from 'node:util';
 
 export const KINDS = Object.freeze(['app', 'cli', 'library', 'skills']);
-const USAGE = 'usage: node audit.mjs [<repo-root>] [--kind ' + KINDS.join('|') + '] [--loop-dir <name>]... [--since <commit>] [--host <owner/repo> [--fix]] [--strict] [--json] [--rules]';
+const USAGE = 'usage: node audit.mjs [<repo-root>] [--kind ' + KINDS.join('|') + '] [--loop-dir <name>]... [--since <commit>] [--strict] [--json] [--rules]\n'
+  + '       node audit.mjs [<repo-root>] --host <owner/repo> [--kind ' + KINDS.join('|') + '] [--fix] [--strict] [--json]';
 
 export class InputError extends Error {}
 
@@ -313,15 +315,18 @@ export function buildRules(localDirs) {
     rule('A6', 'AGENTS.md', 'longer than ' + GUIDE_LINES + ' lines, where adherence drops', null, { app: 'warn', cli: 'warn', library: 'warn', skills: 'warn' }),
     rule('L1', 'llms.txt', 'an entry names a file this repository does not have', null, LLMS_SEV),
     rule('L2', 'llms.txt', 'an entry reaches a file of this repository by a relative path or a page, not its absolute raw address', null, LLMS_SEV),
-    rule('L3', 'llms-full.txt', 'a full copy of the docs beside llms.txt, which a plugin directory\'s validator fetches and can time out on', null, { app: 'note', cli: 'note', library: 'note', skills: 'fail' }),
+    rule('L3', 'llms-full.txt', 'a full copy of the docs (llms-full.txt) in a skills repository, which a plugin directory\'s validator fetches and can time out on', null, { app: 'off', cli: 'off', library: 'off', skills: 'fail' }),
+    rule('L4', 'llms.txt', 'no full copy of the docs (llms-full.txt) beside llms.txt in a repository no plugin directory lists', null, { app: 'note', cli: 'note', library: 'note', skills: 'off' }),
   ];
 }
 
 // llms.txt is the plain-text entry a web chat is handed instead of the repository page. Its reader fetches each entry
 // as written: GitHub's robots.txt bars its /raw/ and /tree/ pages, a file page is hundreds of KB of HTML, and a relative
 // link resolves against whatever page the reader was handed, so an entry into this repository is its absolute raw
-// address. A full copy of every doc in one file grows with the repository, and a plugin directory's validator fetches it
-// too: an llms-full.txt carrying every skill (337 KB) made one time out (504 at 47 s with it, 200 at 20 s without).
+// address. A full copy of every doc in one file (llms-full.txt) hands a chat the whole repository in one fetch, but a
+// plugin directory's validator, which lists skills repositories, fetches it too: an llms-full.txt carrying every skill
+// (337 KB) made one time out (504 at 47 s with it, 200 at 20 s without). So a skills repository ships llms.txt alone,
+// and every other kind ships the full copy beside it.
 export function auditLlms(root, kind, rules, repo = repositoryName(root)) {
   const hits = [];
   const add = (id, file, line, text) => {
@@ -351,6 +356,7 @@ export function auditLlms(root, kind, rules, repo = repositoryName(root)) {
     });
   }
   if (existsSync(join(root, 'llms-full.txt'))) add('L3', 'llms-full.txt', 1, statSync(join(root, 'llms-full.txt')).size + ' bytes');
+  else if (existsSync(index)) add('L4', 'llms.txt', 1, 'no llms-full.txt beside it');
   hits.sort((a, b) => a.file.localeCompare(b.file) || a.line - b.line || a.id.localeCompare(b.id));
   return { file: 'llms', missing: false, hits };
 }
@@ -536,8 +542,9 @@ export function auditManifests(root) {
   return { file: 'manifests', missing: false, repository: repo.name, hits };
 }
 // A file redrafted from scratch can lose what the old one knew. Every link target, URL, inline code span and fenced line
-// README.md and the agent guide (AGENTS.md, or CLAUDE.md read as it) held at the given commit is looked for in those files
-// now and in the local Markdown files they link; each one found nowhere is a lead to place, never a verdict, so it is a note.
+// README.md and the agent guide (AGENTS.md, CLAUDE.md read as it, or the file a link-file AGENTS.md names) held at the given
+// commit is looked for in those files now and in the local Markdown files they link; each one found nowhere is a lead to
+// place, never a verdict, so it is a note. Sentences are not compared: a rule carried only in prose is checked by reading.
 const GUIDES = ['README.md', 'AGENTS.md', 'CLAUDE.md'];
 export const DROP_RULE = Object.freeze({ id: 'D1', why: 'held at the given commit, found in no current guide nor a doc they link' });
 export function anchors(text) {
@@ -561,14 +568,20 @@ export function auditDropped(root, since) {
   const git = (...args) => spawnSync('git', ['-C', root, ...args], { encoding: 'utf8' });
   if (git('rev-parse', '--verify', '--quiet', since + '^{commit}').status !== 0) throw new InputError('not a commit: ' + since);
   const read = (path) => (existsSync(join(root, path)) ? readFileSync(join(root, path), 'utf8') : '');
-  const now = GUIDES.map(read);
+  const show = (path) => { const old = git('show', since + ':' + path); return old.status === 0 ? old.stdout : null; };
+  // The guides at one side: the fixed names, and the file AGENTS.md names when it holds only that name.
+  const guides = (agents) => {
+    const target = linkName(agents ?? '')?.replace(/^@/, '');
+    return target && !GUIDES.includes(target) && !outsideRoot(root, target) ? [...GUIDES, target] : GUIDES;
+  };
+  const now = guides(read('AGENTS.md')).map(read);
   const linked = now.flatMap((text) => [...text.matchAll(/\]\(\s*<?([^)\s>#]+\.md)(?:#[^)\s>]*)?>?\)/g)].map((m) => m[1]));
   const current = [...now, ...[...new Set(linked)].filter((path) => !/^[a-z]+:/i.test(path)).map(read)].join('\n');
   const hits = [];
-  for (const file of GUIDES) {
-    const old = git('show', since + ':' + file);
-    if (old.status !== 0) continue;
-    for (const anchor of anchors(old.stdout)) if (!current.includes(anchor.text)) hits.push({ file, line: anchor.line, id: DROP_RULE.id, sev: 'note', why: DROP_RULE.why, text: anchor.text.slice(0, 120) });
+  for (const file of guides(show('AGENTS.md'))) {
+    const old = show(file);
+    if (old === null) continue;
+    for (const anchor of anchors(old)) if (!current.includes(anchor.text)) hits.push({ file, line: anchor.line, id: DROP_RULE.id, sev: 'note', why: DROP_RULE.why, text: anchor.text.slice(0, 120) });
   }
   return { file: 'dropped', missing: false, since, hits };
 }
@@ -583,12 +596,12 @@ export function audit(root, { kind, loopDirs = [], strict = false, since } = {})
   // With no AGENTS.md, a CLAUDE.md is the guide an agent reads, so it is audited while the missing AGENTS.md still fails.
   // An AGENTS.md that is a link is audited as the guide it names: where links are off (core.symlinks=false, the default
   // on Windows) git checks a symlink out as a plain file holding only the target's path, so an AGENTS.md linked to
-  // CLAUDE.md arrives as the one line "CLAUDE.md". A link to no file is no guide.
+  // CLAUDE.md arrives as the one line "CLAUDE.md". A link to no file, outside the repository, or by import is no guide.
   const agentsFile = existsSync(join(root, 'AGENTS.md'));
-  const agentsLink = agentsFile ? linkTarget(root, 'AGENTS.md') : null;
-  const guide = agentsLink ?? (!agentsFile && existsSync(join(root, 'CLAUDE.md')) ? 'CLAUDE.md' : 'AGENTS.md');
-  const agents = scan(root, guide, resolvedKind, rules, 'AGENTS.md');
-  const agentsMissing = !agentsFile || agents.missing;
+  const link = agentsFile ? agentsLink(root) : null;
+  const guide = link ? link.guide : !agentsFile && existsSync(join(root, 'CLAUDE.md')) ? 'CLAUDE.md' : 'AGENTS.md';
+  const agents = guide ? scan(root, guide, resolvedKind, rules, 'AGENTS.md') : { file: link.name, missing: true, hits: [] };
+  const agentsMissing = !agentsFile || agents.missing || (link !== null && link.state !== 'read');
   const manifests = auditManifests(root);
   const llms = auditLlms(root, resolvedKind, rules);
   const dropped = since === undefined ? null : auditDropped(root, since);
@@ -597,20 +610,38 @@ export function audit(root, { kind, loopDirs = [], strict = false, since } = {})
   for (const hit of all) hit.failing = failing(hit);
   const fails = all.filter((hit) => hit.failing).length + (agentsMissing ? 1 : 0);
   const notes = all.length - all.filter((hit) => hit.failing).length;
-  return { root, kind: resolvedKind, kindSource: kind ? 'given' : 'detected', strict, localDirs, readme, agents, agentsMissing, agentsLink, manifests, llms, dropped, fails, notes, ok: fails === 0 };
+  return { root, kind: resolvedKind, kindSource: kind ? 'given' : 'detected', strict, localDirs, readme, agents, agentsMissing, agentsLink: link, manifests, llms, dropped, fails, notes, ok: fails === 0 };
 }
 
-// The path a file holds when its whole content is one Markdown file name, as a symlink checked out without link support.
-function linkTarget(root, file) {
-  const path = join(root, file);
-  if (statSync(path).size > 1024) return null;
-  const target = /^\s*(\S+\.md)\s*$/i.exec(readFileSync(path, 'utf8'))?.[1];
-  return target && target !== file ? target : null;
+// The name a guide holds when its whole content is one Markdown file name, as a symlink checked out without link support
+// or as `git show` prints a symlink's blob. An import line (@CLAUDE.md) has the same shape behind its marker.
+export function linkName(text) {
+  return text.length <= 1024 ? /^\s*(@?[^\s@]+\.md)\s*$/i.exec(text)?.[1] ?? null : null;
+}
+
+const outsideRoot = (root, path) => { const rel = relative(resolve(root), resolve(root, path)); return rel.startsWith('..') || isAbsolute(rel); };
+
+// What an AGENTS.md holding one file name points at: the guide it names, or why there is none. An import line is resolved
+// by one host and read as written by another, which then has that line and nothing else; a path outside the repository
+// is not in a clone; a name with no file is no guide. `guide` is the file in the repository worth auditing, if any.
+function agentsLink(root) {
+  const name = linkName(readFileSync(join(root, 'AGENTS.md'), 'utf8'));
+  if (!name || name === 'AGENTS.md') return null;
+  const target = name.replace(/^@/, '');
+  if (outsideRoot(root, target)) return { name, state: 'outside', guide: null };
+  const exists = existsSync(join(root, target));
+  return { name, state: name.startsWith('@') ? 'import' : exists ? 'read' : 'missing', guide: exists ? target : null };
 }
 
 export function format(result) {
   const out = ['kind ' + result.kind + ' (' + result.kindSource + ')' + (result.strict ? ', strict' : '')];
-  if (result.agentsLink) out.push('AGENTS.md: a link to ' + result.agentsLink + (result.agents.missing ? ', which does not exist' : ', read as the agent guide'));
+  const link = result.agentsLink;
+  if (link) out.push('AGENTS.md: ' + (link.state === 'import' ? 'an import line ' : 'a link to ') + link.name + {
+    read: ', read as the agent guide',
+    missing: ', which does not exist',
+    outside: ', outside the repository, so a clone has no guide',
+    import: ', which a host reading AGENTS.md as written takes as its whole guide',
+  }[link.state]);
   else if (result.agentsMissing && result.agents.file === 'CLAUDE.md') out.push('AGENTS.md: missing (CLAUDE.md read as the agent guide)');
   for (const r of [result.readme, result.agents]) {
     if (r.missing) {
