@@ -417,6 +417,53 @@ test('a repository with only CLAUDE.md has it audited as the agent guide and sti
   assert.match(lib.format(result), /^AGENTS\.md: missing.*CLAUDE\.md/m);
 });
 
+test('an AGENTS.md checked out as a link file is read through to the guide it names', () => {
+  // Where links are off, git writes a symlink as a plain file holding only its target's path, with no newline.
+  const guide = '# Guide\n![shot](a.png)\nThe best way to work.\n';
+  for (const link of ['CLAUDE.md', 'CLAUDE.md\n']) {
+    const result = audit(repo({ 'README.md': 'A tool.\n', 'AGENTS.md': link, 'CLAUDE.md': guide }), { kind: 'library' });
+    assert.equal(result.agents.file, 'CLAUDE.md', JSON.stringify(link));
+    assert.deepEqual(ids(result.agents), ['A1:2', 'A3:3']);
+    assert.equal(result.fails, 2, 'the guide behind the link fails; AGENTS.md itself is present');
+    assert.match(lib.format(result), /^AGENTS\.md: a link to CLAUDE\.md, read as the agent guide$/m);
+  }
+  const sentence = audit(repo({ 'README.md': 'A tool.\n', 'AGENTS.md': 'Read CLAUDE.md first.\n', 'CLAUDE.md': guide }), { kind: 'library' });
+  assert.equal(sentence.agents.file, 'AGENTS.md', 'a guide that names a file in a sentence is the guide itself');
+  const dangling = audit(repo({ 'README.md': 'A tool.\n', 'AGENTS.md': 'CLAUDE.md' }), { kind: 'library' });
+  assert.equal(dangling.agentsMissing, true, 'a link to no file is no guide');
+  assert.equal(dangling.ok, false);
+  assert.match(lib.format(dangling), /^AGENTS\.md: a link to CLAUDE\.md, which does not exist$/m);
+});
+
+test('a review run runs the hosted audit without --fix, decided at the review stop alone', () => {
+  const stop = steps.findIndex((s) => /Stop here on a review request/.test(s));
+  assert.match(steps[stop], /step 13's hosted audit without `--fix`/);
+  for (const step of steps.slice(stop + 1)) assert.doesNotMatch(step, /\breview (run|request)\b/i, step.slice(0, 60));
+});
+
+test('with no manifest --fix writes nothing, and the audit names the write a rewrite makes instead', () => {
+  const calls = [];
+  const run = (cmd, args) => { calls.push(args); return { status: 0, stdout: '' }; };
+  const s = goodHost(); s.kind = 'library'; s.description = ''; s.topics = []; s.manifests = {};
+  assert.deepEqual(fixHost('owner/repo', s, run), []);
+  assert.equal(calls.length, 0);
+  const result = auditHost(s, { name: 'owner/repo' });
+  assert.equal(result.ok, false);
+  assert.match(result.findings.find((f) => f.id === 'H9').text, /--fix writes none.*gh repo edit owner\/repo --description/);
+  assert.match(result.findings.find((f) => f.id === 'H10').text, /--fix writes none.*gh repo edit owner\/repo --add-topic/);
+});
+
+test('step 13 passes the kind step 2 settled and states what --host needs and refuses', () => {
+  const host = steps.find((s) => /^13\. /.test(s));
+  assert.match(host, /--host <owner\/repo> \[--kind <kind>\]/);
+  assert.match(host, /GitHub/);
+  const refused = cliAt(tmpdir(), '--host', 'owner/repo', '--since', 'HEAD');
+  assert.equal(refused.status, 2);
+  for (const flag of refused.stderr.match(/--[a-z][a-z-]*/g)) assert.match(host, new RegExp('`' + flag + '`'), flag);
+  const absent = Object.assign(new Error('spawn gh ENOENT'), { code: 'ENOENT' });
+  assert.throws(() => readHost('owner/repo', () => ({ status: null, error: absent })), /GitHub CLI/);
+});
+
 test('SKILL.md step 1 shows every flag the script takes and names every severity its rules use', () => {
   const command = steps[0].match(/\x60{3}\s*\n\s*(node scripts\/audit\.mjs[^\n]*)/)[1];
   const flags = (text) => [...new Set(text.match(/--[a-z][a-z-]*/g))].sort();

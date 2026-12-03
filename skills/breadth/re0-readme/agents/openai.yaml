@@ -1,4 +1,4 @@
 interface:
   display_name: "re0-readme"
-  short_description: "Keep README, AGENTS.md and manifests for their readers"
-  default_prompt: "Use $re0-readme to split this README and AGENTS.md by reader and align the manifests."
+  short_description: "Redraft README, AGENTS.md, manifests and llms.txt for readers"
+  default_prompt: "Use $re0-readme to redraft this README and AGENTS.md for their readers and align the manifests and llms.txt."
