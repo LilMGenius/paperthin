@@ -225,6 +225,47 @@ test('a development fallback written across lines and a settings-class field def
   assert.deepEqual(found(run), ['app/settings.py:3:dev-default', 'app/settings.py:8:dev-default', 'app/settings.py:9:dev-default', 'src/config.js:2:dev-default']);
 });
 
+test('--deployed lists every local, development or documentation host in served files, test-like paths and minified lines included', () => {
+  const root = repo({
+    'site/assets/index-a1.js': 'var a=`http://localhost:8081`,b=new URL(`https://api.shop.com/v1`),c=`https://docs.dev/`;function h(e){return e===`127.0.0.1`}',
+    'site/fixtures/data.json': '{"api":"https:\\/\\/localhost\\/v1","docs":"https://developer.shop.com/"}\n',
+    'site/robots.txt': 'Sitemap: https://shop-dev-01.host.app/sitemap.xml\nSitemap: https://shop.com/sitemap.xml\n',
+    'site/index.html': '<a href="https://docs.example.com/start">docs</a><a href="http://printer.local/">p</a><a href="http://[::1]:8080/">v6</a>\n',
+    'site/card.png': Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x00, 0x00]),
+  });
+  const run = cli(root, 'site', '--deployed', '--json');
+  assert.equal(run.status, 3);
+  const hits = run.json().candidates.map((c) => c.file + ':' + c.kind + ':' + c.host);
+  assert.deepEqual(hits, [
+    'site/assets/index-a1.js:dev-host:localhost',
+    'site/assets/index-a1.js:dev-host:127.0.0.1',
+    'site/fixtures/data.json:dev-host:localhost',
+    'site/index.html:placeholder-host:docs.example.com',
+    'site/index.html:dev-host:printer.local',
+    'site/index.html:dev-host:[::1]',
+    'site/robots.txt:dev-host:shop-dev-01.host.app',
+  ]);
+  assert.equal(run.json().binaryFiles, 1);
+  assert.match(run.json().candidates[0].evidence, /var a=`http:\/\/localhost:8081`/);
+});
+
+test('--deployed over served files that hold no such host exits 0; without it those files are not read', () => {
+  const root = repo({ 'site/index.html': '<a href="http://localhost:5173/">dev</a>\n', 'ok/robots.txt': 'Sitemap: https://shop.com/sitemap.xml\n' });
+  assert.equal(cli(root, 'ok', '--deployed').status, 0);
+  assert.equal(cli(root, 'site').status, 0);
+  assert.equal(cli(root, 'site', '--deployed').status, 3);
+});
+
+test('--deployed refuses --test-glob, and a deployed scope holding no text file exits 4', () => {
+  const root = repo({ 'site/a.js': 'var a=1;\n', 'bin/logo.png': Buffer.from([0x89, 0x00, 0x01]), 'empty/.keep': '' });
+  assert.equal(cli(root, 'site', '--deployed', '--test-glob', 'qa').status, 2);
+  const run = cli(root, 'bin', '--deployed');
+  assert.equal(run.status, 4);
+  assert.match(run.stderr, /binary/);
+  rmSync(join(root, 'empty', '.keep'));
+  assert.equal(cli(root, 'empty', '--deployed').status, 4);
+});
+
 test('a fallback to a reserved documentation host is named a placeholder host, not a development default', () => {
   const root = repo({ 'src/config.js': "export const payments = process.env.PAYMENTS_URL ?? 'https://api.payments.example.com/v2';\n" });
   const run = cli(root, 'src', '--json');
