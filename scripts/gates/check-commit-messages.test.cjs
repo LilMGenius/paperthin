@@ -14,6 +14,7 @@ test('messages in the documented form pass', () => {
     'feat(elon): add the requirement-questioning reflex\n\n- walks not-yet-built requirements through question, remove, simplify, speed the cycle, automate in that order\n- registered after modelchk; AGENTS.md admits an eponym when the method is already known by that name\n',
     'chore(git): keep every tracked file at LF in the working tree\n\n- \x60* -text\x60 turns off end-of-line conversion, so a checkout reads the bytes the index holds\n',
     'docs(readme): fix the map link',
+    'chore(release): ship paperthin 9.9.9 with one release (#123)',
   ];
   for (const message of valid) assert.deepEqual(checkMessage(message), [], message);
 });
@@ -27,6 +28,7 @@ test('each broken rule is reported', () => {
     ['fix(dedot): ' + 'a'.repeat(70), ['over 72']],
     ['fix(dedot): propose spacing\n- no blank line before the body', ['no blank line after the subject']],
     ['test(x): cover the parser', ['subject is not type(scope): description']],
+    ['fix(a): land the unit (#7)', ['only a release commit names a pull request']],
   ];
   for (const [message, expected] of cases) {
     const problems = checkMessage(message).join(' | ');
@@ -58,7 +60,7 @@ test('the command fails a range holding a bad message and passes a clean one', (
   }
 });
 
-test('a pull request lands only when its head commit subject is its title and number', () => {
+test('a pull request lands under its title, numbered only on a release commit', () => {
   const repo = fs.mkdtempSync(path.join(os.tmpdir(), 'commit-landing-'));
   try {
     const git = (...args) => execFileSync('git', ['-c', 'user.name=t', '-c', 'user.email=t@t', '-c', 'commit.gpgsign=false', ...args], { cwd: repo, encoding: 'utf8' });
@@ -66,17 +68,23 @@ test('a pull request lands only when its head commit subject is its title and nu
     git('init', '-q');
     git('commit', '-q', '--allow-empty', '-m', 'chore(repo): start');
     git('commit', '-q', '--allow-empty', '-m', 'fix(a): keep the first unit');
-    git('commit', '-q', '--allow-empty', '-m', 'fix(a): land the second unit (#7)');
-    assert.equal(check('--pr', '7', '--title', 'fix(a): land the second unit').status, 0);
-    const otherTitle = check('--pr', '7', '--title', 'fix(a): keep the first unit');
+    git('commit', '-q', '--allow-empty', '-m', 'chore(release): ship a 1.0.0 with two units (#7)');
+    assert.equal(check('--pr', '7', '--title', 'chore(release): ship a 1.0.0 with two units').status, 0);
+    const otherTitle = check('--pr', '7', '--title', 'chore(release): ship a 1.0.1 with one unit');
     assert.equal(otherTitle.status, 1);
-    assert.match(otherTitle.stderr, /fix\(a\): keep the first unit \(#7\)/);
-    assert.match(otherTitle.stderr, /fix\(a\): land the second unit \(#7\)/);
-    assert.equal(check('--pr', '8', '--title', 'fix(a): land the second unit').status, 1);
-    git('commit', '-q', '--allow-empty', '-m', 'fix(a): land without a number');
-    const unnumbered = check('--pr', '9', '--title', 'fix(a): land without a number');
+    assert.match(otherTitle.stderr, /chore\(release\): ship a 1\.0\.1 with one unit \(#7\)/);
+    assert.match(otherTitle.stderr, /chore\(release\): ship a 1\.0\.0 with two units \(#7\)/);
+    assert.equal(check('--pr', '8', '--title', 'chore(release): ship a 1.0.0 with two units').status, 1);
+    git('commit', '-q', '--allow-empty', '-m', 'chore(release): ship a 1.0.1 without a number');
+    const unnumbered = check('--pr', '9', '--title', 'chore(release): ship a 1.0.1 without a number');
     assert.equal(unnumbered.status, 1);
     assert.match(unnumbered.stderr, /amend the head commit/);
+    git('commit', '-q', '--allow-empty', '-m', 'fix(a): land a contribution');
+    assert.equal(check('--pr', '10', '--title', 'fix(a): land a contribution').status, 0);
+    git('commit', '-q', '--allow-empty', '-m', 'fix(a): land a numbered contribution (#11)');
+    const numbered = check('--pr', '11', '--title', 'fix(a): land a numbered contribution');
+    assert.equal(numbered.status, 1);
+    assert.match(numbered.stderr, /only a release commit names a pull request/);
     assert.equal(check('--pr', '9').status, 2);
   } finally {
     fs.rmSync(repo, { recursive: true, force: true });
