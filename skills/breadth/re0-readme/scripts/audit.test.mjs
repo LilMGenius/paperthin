@@ -125,7 +125,7 @@ test('an address naming another repository of the origin owner fails', () => {
 
 test('llms.txt reaches each file of the repository that exists at its absolute raw address', () => {
   const root = repo({
-    'AGENTS.md': '# Agents\n', 'README.md': 'A kit.\n', 'docs/guide.md': 'Guide.\n',
+    'AGENTS.md': '# Agents\n', 'README.md': 'A kit.\n', 'docs/guide.md': 'Guide.\n', 'llms-full.txt': '# kit\n',
     'llms.txt': [
       '# kit', '', '> A kit.', '',
       '- [README.md](https://raw.githubusercontent.com/Me/kit/main/README.md): what it is',
@@ -156,15 +156,19 @@ test('llms.txt reaches each file of the repository that exists at its absolute r
   assert.deepEqual(ids(audit(root, { kind: 'library' }).llms), ['L1:3', 'L1:4']);
 });
 
-test('a full copy beside llms.txt fails a skills repository and is a note elsewhere', () => {
-  const files = { 'AGENTS.md': '# Agents\n', 'README.md': 'A kit.\n', 'llms-full.txt': '# every file\n' };
-  const skills = audit(repo(files), { kind: 'skills' });
-  assert.deepEqual(skills.llms.hits.map((h) => h.id + ' ' + h.file + ' ' + h.sev), ['L3 llms-full.txt fail']);
-  assert.equal(skills.ok, false);
-  const library = audit(repo(files), { kind: 'library' });
-  assert.equal(library.ok, true);
-  assert.equal(library.notes, 1);
-  const none = audit(repo({ 'AGENTS.md': '# Agents\n', 'README.md': 'A kit.\n' }), { kind: 'skills' });
+test('a full copy beside llms.txt fails a skills repository, and any other kind is asked for one', () => {
+  const base = { 'AGENTS.md': '# Agents\n', 'README.md': 'A kit.\n', 'llms.txt': '# kit\n' };
+  const full = { ...base, 'llms-full.txt': '# every file\n' };
+  const llms = (files, kind) => audit(repo(files), { kind }).llms.hits.map((h) => h.id + ' ' + h.file + ' ' + h.sev);
+  assert.deepEqual(llms(full, 'skills'), ['L3 llms-full.txt fail']);
+  assert.equal(audit(repo(full), { kind: 'skills' }).ok, false);
+  assert.deepEqual(llms(base, 'skills'), [], 'a skills repository ships llms.txt alone');
+  for (const kind of ['app', 'cli', 'library']) {
+    assert.deepEqual(llms(full, kind), [], kind + ' ships the full copy beside llms.txt');
+    assert.deepEqual(llms(base, kind), ['L4 llms.txt note'], kind + ' without the full copy is asked for it');
+    assert.equal(audit(repo(base), { kind }).ok, true, 'a missing full copy is a note');
+  }
+  const none = audit(repo({ 'AGENTS.md': '# Agents\n', 'README.md': 'A kit.\n' }), { kind: 'library' });
   assert.deepEqual(none.llms.hits, [], 'a repository without llms.txt is not asked for one');
 });
 
@@ -194,6 +198,44 @@ test('a rewrite that drops a fact the old files held reports it since the given 
   assert.deepEqual(audit(root, { kind: 'library', since: 'HEAD' }).dropped.hits.map((h) => h.file + ' ' + h.text), ['CLAUDE.md node scripts/gate.mjs'], 'a guide kept only as CLAUDE.md is checked too');
 });
 
+test('a fact dropped from the guide a link-file AGENTS.md names is reported since the given commit', () => {
+  const root = repo({ 'README.md': 'A tool.\n', 'AGENTS.md': 'docs/GUIDE.md', 'docs/GUIDE.md': '# Guide\n\nRun \x60npm run gate-xyz\x60 before a commit.\n' });
+  const git = (...args) => spawnSync('git', ['-C', root, '-c', 'user.name=t', '-c', 'user.email=t@example.com', '-c', 'commit.gpgsign=false', '-c', 'core.hooksPath=', ...args], { encoding: 'utf8' });
+  git('init', '-q');
+  git('add', '-A');
+  assert.equal(git('commit', '-qm', 'old').status, 0);
+  writeFileSync(join(root, 'docs/GUIDE.md'), '# Guide\n\nRun the gate before a commit.\n');
+  const hits = (since) => audit(root, { kind: 'library', since }).dropped.hits.map((h) => h.file + ' ' + h.text);
+  assert.deepEqual(hits('HEAD'), ['docs/GUIDE.md npm run gate-xyz']);
+  // The link moves to a new guide: the old guide is read from the old commit, the new one from the working tree.
+  writeFileSync(join(root, 'AGENTS.md'), 'docs/AGENTS-GUIDE.md');
+  writeFileSync(join(root, 'docs/AGENTS-GUIDE.md'), '# Guide\n\nRun \x60npm run gate-xyz\x60 first.\n');
+  assert.deepEqual(hits('HEAD'), [], 'a fact the new guide holds is kept');
+  writeFileSync(join(root, 'docs/AGENTS-GUIDE.md'), '# Guide\n');
+  assert.deepEqual(hits('HEAD'), ['docs/GUIDE.md npm run gate-xyz']);
+});
+
+test('an import line and a link outside the repository are named for what they are and fail as no guide', () => {
+  const guide = '# Guide\n![shot](a.png)\n';
+  const imported = audit(repo({ 'README.md': 'A tool.\n', 'AGENTS.md': '@CLAUDE.md\n', 'CLAUDE.md': guide }), { kind: 'library' });
+  assert.equal(imported.agentsMissing, true, 'a host that reads AGENTS.md as written gets one line and no guide');
+  assert.equal(imported.agents.file, 'CLAUDE.md', 'the imported guide is still audited');
+  assert.deepEqual(ids(imported.agents), ['A1:2']);
+  assert.match(lib.format(imported), /^AGENTS\.md: an import line @CLAUDE\.md, which a host reading AGENTS\.md as written takes as its whole guide$/m);
+  assert.doesNotMatch(lib.format(imported), /a link to @CLAUDE\.md/);
+  const parent = mkdtempSync(join(tmpdir(), 'audit-outside-'));
+  writeFileSync(join(parent, 'outside.md'), guide);
+  const inner = join(parent, 'repo');
+  mkdirSync(inner);
+  writeFileSync(join(inner, 'AGENTS.md'), '../outside.md');
+  const outside = audit(inner, { kind: 'library' });
+  assert.equal(outside.agentsMissing, true);
+  assert.deepEqual(outside.agents.hits, [], 'a file outside the repository is never read');
+  assert.match(lib.format(outside), /^AGENTS\.md: a link to \.\.\/outside\.md, outside the repository, so a clone has no guide$/m);
+  writeFileSync(join(inner, 'AGENTS.md'), '/etc/guide.md');
+  assert.match(lib.format(audit(inner, { kind: 'library' })), /^AGENTS\.md: a link to \/etc\/guide\.md, outside the repository/m, 'an absolute path is outside too');
+});
+
 test('the CLI runs through a linked skill folder and keeps its exit codes', () => {
   const linkRoot = mkdtempSync(join(tmpdir(), 'audit-link-'));
   const link = join(linkRoot, 'scripts');
@@ -211,7 +253,8 @@ test('the CLI runs through a linked skill folder and keeps its exit codes', () =
     assert.equal(cli(join(red, 'absent')).status, 2);
     assert.equal(cli(red, '--since', 'HEAD').status, 2, 'a commit the repository does not have is a broken run');
     assert.match(cli('--rules').stdout, /^R1 /m);
-    assert.match(cli('--rules').stdout, /^L3  llms-full\.txt app=note cli=note library=note skills=fail /m);
+    assert.match(cli('--rules').stdout, /^L3  llms-full\.txt app=off cli=off library=off skills=fail /m);
+    assert.match(cli('--rules').stdout, /^L4  llms\.txt  app=note cli=note library=note skills=off /m);
   } finally {
     rmSync(linkRoot, { recursive: true, force: true });
   }
@@ -465,9 +508,18 @@ test('step 13 passes the kind step 2 settled and states what --host needs and re
 });
 
 test('SKILL.md step 1 shows every flag the script takes and names every severity its rules use', () => {
-  const command = steps[0].match(/\x60{3}\s*\n\s*(node scripts\/audit\.mjs[^\n]*)/)[1];
+  const commands = steps[0].split(/\x60{3}/)[1].match(/node scripts\/audit\.mjs[^\n]*/g);
   const flags = (text) => [...new Set(text.match(/--[a-z][a-z-]*/g))].sort();
-  assert.deepEqual(flags(command), flags(cliAt(tmpdir(), '--help').stdout));
+  const help = cliAt(tmpdir(), '--help').stdout;
+  assert.deepEqual(flags(commands.join(' ')), flags(help));
+  // The hosted audit has its own line, which shows none of the flags --host refuses.
+  const refused = flags(cliAt(tmpdir(), '--host', 'owner/repo', '--since', 'HEAD').stderr);
+  assert.ok(refused.length);
+  for (const usage of [commands, help.split(/\r?\n/).filter(Boolean), readFileSync(join(here, 'audit.mjs'), 'utf8').split('\n').filter((l) => l.startsWith('// ') && /audit\.mjs/.test(l))]) {
+    const hosted = usage.filter((line) => line.includes('--host'));
+    assert.equal(hosted.length, 1, usage.join('\n'));
+    for (const flag of refused) assert.ok(!hosted[0].includes(flag), flag + ' beside --host in: ' + hosted[0]);
+  }
   const rows = cliAt(tmpdir(), '--rules').stdout.split(/\r?\n/).filter(Boolean);
   for (const sev of new Set(rows.flatMap((line) => [...line.matchAll(/=(\w+)/g)].map((m) => m[1])).filter((s) => s !== 'off' && s !== 'option'))) assert.match(steps[0], new RegExp('\\b' + sev + '\\b'), sev);
 });
