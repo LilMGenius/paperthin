@@ -82,7 +82,7 @@
 | 🚿 **[shower](../../skills/depth/shower/SKILL.md)** | 배경을 전혀 모르는 새 독자에게 결과물을 건네고, 그것만으로 이해되는지 묻습니다 | 모델 | ✔ |
 | 🔬 **[factchk](../../skills/depth/factchk/SKILL.md)** | 주장을 실제 출처와 양쪽으로 대조합니다. 황당한 말이 사실일 수도, 당연한 말이 틀릴 수도 있으니까요 | 모델 | |
 | 🧪 **[mandela](../../skills/depth/mandela/SKILL.md)** | 테스트나 지표가 스스로를 채점하고 있는지, 바깥의 진짜 사실이 결과를 정하는지 확인합니다 | 모델 | ✔ |
-| 🎭 **[demock](../../skills/depth/demock/SKILL.md)** | 실제로 도는 코드에서 성공 보고를 거짓으로 만드는 가짜 구현과 조용한 대체 경로를 찾아 진짜 해결책을 제안합니다 | 모델 | |
+| 🎭 **[demock](../../skills/depth/demock/SKILL.md)** | 실제로 도는 코드, 그 코드가 기대는 온라인 서비스의 설정, 사이트가 내보내는 파일에서 성공 보고를 거짓으로 만드는 가짜 구현과 조용한 대체 경로를 찾아 진짜 해결책을 제안합니다 | 모델 | |
 | 🥸 **[deid](../../skills/depth/deid/SKILL.md)** | 공유 파일에 섞여 든 한 사람이나 회사의 정보를 찾아 그 역할 이름으로 바꾸고, 그 정보가 아직 남은 옛 커밋을 알려 주며, 저장소 주인이 허락하면 그 커밋들을 다시 씁니다 | 모델 | |
 | 🧾 **[re0-git](../../skills/depth/re0-git/SKILL.md)** | 끝난 커밋을 정리하고(메시지 고쳐 쓰기, 순서 맞추기, 빼기, 합치기, 나누기) 브랜치와 태그를 모두 함께 옮겨, 기록만 보고도 누구든 이어받을 수 있게 합니다 | 사용자 | |
 | 🚀 **[re0-release](../../skills/depth/re0-release/SKILL.md)** | 배포 점검표를 돌리고, 내가 확인하면 태그를 달고 공개합니다 | 사용자 | |
@@ -98,7 +98,7 @@
 | 📖 **[re0-readme](../../skills/breadth/re0-readme/SKILL.md)** | README와 AGENTS.md를 살펴 각 줄을 그 줄이 필요한 독자의 파일로 옮깁니다 | 모델 | |
 | 📥 **[re0-import](../../skills/breadth/re0-import/SKILL.md)** | 건네받은 자료를 기존 지식 베이스의 알맞은 문서에 그 베이스의 규칙대로 넣고, 자리가 없는 것은 따로 알려 줍니다 | 사용자 | |
 | 🏷️ **[labelchk](../../skills/breadth/labelchk/SKILL.md)** | 이슈, 프로젝트, 게시글에 붙일 라벨과 태그, 키워드를 그곳에서 이미 쓰는 말로 골라 제안하고, 직접 붙이지는 않습니다 | 모델 | ✔ |
-| 🆙 **[re0-upgrade](../../skills/breadth/re0-upgrade/SKILL.md)** | 확인 한 번으로 설치를 최신 전체 목록으로 올립니다. 이름이 바뀐 스킬은 정리하고 새 스킬은 더합니다 | 사용자 | |
+| 🆙 **[re0-upgrade](../../skills/breadth/re0-upgrade/SKILL.md)** | 확인 한 번으로 설치를 최신 전체 목록으로 올립니다. 이름이 바뀌거나 없어진 스킬의 옛 이름은 지우고, 아직 깔지 않은 스킬은 더합니다 | 사용자 | |
 
 ### `coil/`
 

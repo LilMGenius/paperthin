@@ -82,7 +82,7 @@ Wähle **einen Weg pro Agent**; wer zwei installiert, lädt jeden Skill doppelt.
 | 🚿 **[shower](../../skills/depth/shower/SKILL.md)** | Gibt deine Arbeit einem frischen Leser ohne jeden Hintergrund und fragt, ob sie für sich allein verständlich ist | Modell | ✔ |
 | 🔬 **[factchk](../../skills/depth/factchk/SKILL.md)** | Gleicht Behauptungen in beide Richtungen mit echten Quellen ab: Das Absurde kann stimmen, das Offensichtliche falsch sein | Modell | |
 | 🧪 **[mandela](../../skills/depth/mandela/SKILL.md)** | Prüft, ob ein Test oder eine Kennzahl sich selbst benotet oder ob eine echte äußere Wahrheit über das Ergebnis entscheidet | Modell | ✔ |
-| 🎭 **[demock](../../skills/depth/demock/SKILL.md)** | Findet im laufenden Code Attrappen und stille Ausweichwege, die eine Erfolgsmeldung zur Lüge machen, und schlägt die echte Lösung vor | Modell | |
+| 🎭 **[demock](../../skills/depth/demock/SKILL.md)** | Findet Attrappen und stille Ausweichwege, die eine Erfolgsmeldung zur Lüge machen, im laufenden Code, in den Einstellungen seiner Online-Dienste oder in den Dateien, die eine Website ausliefert, und schlägt die echte Lösung vor | Modell | |
 | 🥸 **[deid](../../skills/depth/deid/SKILL.md)** | Findet die Daten einer Person oder Firma in geteilten Dateien, ersetzt sie durch die Rolle, die sie spielen, listet die alten Commits auf, die sie noch enthalten, und schreibt sie neu, sobald der Eigentümer des Repositorys zustimmt | Modell | |
 | 🧾 **[re0-git](../../skills/depth/re0-git/SKILL.md)** | Räumt fertige Commits auf (Nachricht neu schreiben, ordnen, entfernen, zusammenführen oder aufteilen) und zieht alle Branches und Tags mit, sodass jeder allein anhand der Historie übernehmen kann | Nutzer | |
 | 🚀 **[re0-release](../../skills/depth/re0-release/SKILL.md)** | Arbeitet die Release-Checkliste ab, setzt nach deiner Bestätigung das Tag und veröffentlicht | Nutzer | |
@@ -98,7 +98,7 @@ Wähle **einen Weg pro Agent**; wer zwei installiert, lädt jeden Skill doppelt.
 | 📖 **[re0-readme](../../skills/breadth/re0-readme/SKILL.md)** | Sortiert die Zeilen einer README und ihrer AGENTS.md so, dass jede in der Datei des Lesers steht, der sie braucht | Modell | |
 | 📥 **[re0-import](../../skills/breadth/re0-import/SKILL.md)** | Legt übergebenes Material nach den Regeln einer bestehenden Wissensbasis auf der passenden Seite ab und meldet, was keinen Platz findet | Nutzer | |
 | 🏷️ **[labelchk](../../skills/breadth/labelchk/SKILL.md)** | Schlägt vor, welche Labels, Tags oder Schlagwörter zu einem Issue, Projekt oder Beitrag passen, mit den Wörtern, die dort schon gebräuchlich sind, und setzt selbst keine | Modell | ✔ |
-| 🆙 **[re0-upgrade](../../skills/breadth/re0-upgrade/SKILL.md)** | Bringt deine Installation in einem bestätigten Schritt auf den vollen aktuellen Katalog: entfernt umbenannte Skills und fügt neue hinzu | Nutzer | |
+| 🆙 **[re0-upgrade](../../skills/breadth/re0-upgrade/SKILL.md)** | Bringt deine Installation in einem bestätigten Schritt auf den vollen aktuellen Katalog: räumt Namen weg, die eine Umbenennung oder Einstellung zurückließ, und ergänzt, was dir noch fehlt | Nutzer | |
 
 ### `coil/`
 

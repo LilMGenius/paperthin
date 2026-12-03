@@ -82,7 +82,7 @@
 | 🚿 **[shower](../../skills/depth/shower/SKILL.md)** | 把成果交给一位毫无背景的新读者，问它单独拿出来是否讲得通 | 模型 | ✔ |
 | 🔬 **[factchk](../../skills/depth/factchk/SKILL.md)** | 拿真实来源双向核对说法：荒唐的可能是真的，显而易见的也可能是错的 | 模型 | |
 | 🧪 **[mandela](../../skills/depth/mandela/SKILL.md)** | 检查测试或指标是不是在给自己打分，还是真正由外部事实决定结果 | 模型 | ✔ |
-| 🎭 **[demock](../../skills/depth/demock/SKILL.md)** | 找出线上代码里让成功报告变成假话的假实现和静默兜底，并建议真正的修法 | 模型 | |
+| 🎭 **[demock](../../skills/depth/demock/SKILL.md)** | 在线上代码、它依赖的在线服务的设置和网站对外提供的文件里，找出让成功报告变成假话的假实现和静默兜底，并建议真正的修法 | 模型 | |
 | 🥸 **[deid](../../skills/depth/deid/SKILL.md)** | 在共享文件里找出某个人或某家公司的数据，换成它所扮演的角色，列出仍带着这些数据的旧提交，并在仓库所有者同意后改写这些提交 | 模型 | |
 | 🧾 **[re0-git](../../skills/depth/re0-git/SKILL.md)** | 整理已完成的提交（改写说明、调整顺序、删除、合并或拆分），并把所有分支和标签一起移过去，让任何人只看提交历史就能接手 | 用户 | |
 | 🚀 **[re0-release](../../skills/depth/re0-release/SKILL.md)** | 跑完发布清单，等你确认后打标签并发布 | 用户 | |
@@ -98,7 +98,7 @@
 | 📖 **[re0-readme](../../skills/breadth/re0-readme/SKILL.md)** | 梳理 README 和 AGENTS.md，让每一行都待在需要它的读者所读的文件里 | 模型 | |
 | 📥 **[re0-import](../../skills/breadth/re0-import/SKILL.md)** | 把交来的资料按现有知识库自己的规则放进合适的页面，并报告找不到位置的部分 | 用户 | |
 | 🏷️ **[labelchk](../../skills/breadth/labelchk/SKILL.md)** | 从该处已在使用的词里，为议题、项目或帖子挑选合适的标签和关键词并给出建议，自己不动手添加 | 模型 | ✔ |
-| 🆙 **[re0-upgrade](../../skills/breadth/re0-upgrade/SKILL.md)** | 确认一次就把安装更新到当前完整目录：清理改了名的技能，加上新的 | 用户 | |
+| 🆙 **[re0-upgrade](../../skills/breadth/re0-upgrade/SKILL.md)** | 确认一次就把安装更新到当前完整目录：清掉改名或停用后留下的旧名字，补上还没装的技能 | 用户 | |
 
 ### `coil/`
 

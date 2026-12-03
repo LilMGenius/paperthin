@@ -79,7 +79,7 @@ Pick **one route per agent**; installing two loads every skill twice.
 | 🚿 **[shower](./skills/depth/shower/SKILL.md)** | Hands your work to a fresh reader with no background and asks whether it makes sense on its own | model | ✔ |
 | 🔬 **[factchk](./skills/depth/factchk/SKILL.md)** | Checks claims against real sources both ways: the absurd may be true, and the obvious may be false | model | |
 | 🧪 **[mandela](./skills/depth/mandela/SKILL.md)** | Checks whether a test or metric is grading itself, or whether real outside truth decides the result | model | ✔ |
-| 🎭 **[demock](./skills/depth/demock/SKILL.md)** | Finds fakes and silent fallbacks in live code that make a success report false, and suggests the real fix | model | |
+| 🎭 **[demock](./skills/depth/demock/SKILL.md)** | Finds fakes and silent fallbacks that make a success report false, in live code, its online services' settings or the files a site serves, and suggests the real fix | model | |
 | 🥸 **[deid](./skills/depth/deid/SKILL.md)** | Finds one person's or company's data in shared files, replaces it with the role it plays, lists the old commits that still hold it, and rewrites them once the repository's owner agrees | model | |
 | 🧾 **[re0-git](./skills/depth/re0-git/SKILL.md)** | Cleans up finished commits (rewords, reorders, drops, folds or splits them) and moves every branch and tag along, so the git history alone lets anyone take over | user | |
 | 🚀 **[re0-release](./skills/depth/re0-release/SKILL.md)** | Runs the release checklist, then tags and publishes once you confirm | user | |
@@ -95,7 +95,7 @@ Pick **one route per agent**; installing two loads every skill twice.
 | 📖 **[re0-readme](./skills/breadth/re0-readme/SKILL.md)** | Sorts a README and its AGENTS.md so each line sits in the file whose reader needs it | model | |
 | 📥 **[re0-import](./skills/breadth/re0-import/SKILL.md)** | Files handed-over material into the right page of an existing knowledge base, by that base's own rules, and reports what has no home | user | |
 | 🏷️ **[labelchk](./skills/breadth/labelchk/SKILL.md)** | Suggests which labels, tags or keywords fit an issue, a project or a post, in the words that place already uses, and applies none | model | ✔ |
-| 🆙 **[re0-upgrade](./skills/breadth/re0-upgrade/SKILL.md)** | Brings your install up to the full current catalog in one confirmed step: retires renamed skills and adds new ones | user | |
+| 🆙 **[re0-upgrade](./skills/breadth/re0-upgrade/SKILL.md)** | Brings your install up to the full current catalog in one confirmed step: removes skill names a rename or retirement left behind and adds the ones you never installed | user | |
 
 ### `coil/`
 
