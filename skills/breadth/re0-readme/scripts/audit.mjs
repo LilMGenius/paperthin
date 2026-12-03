@@ -16,6 +16,7 @@ const USAGE = 'usage: node audit.mjs [<repo-root>] [--kind ' + KINDS.join('|') +
 
 export class InputError extends Error {}
 
+const GH_MISSING = 'gh not found: --host reads and writes a GitHub repository through the signed-in GitHub CLI';
 const COMMUNITY = ['readme', 'code_of_conduct', 'contributing', 'license', 'security', 'issue_template', 'pull_request_template'];
 
 function fetchImage(url) {
@@ -29,6 +30,7 @@ export function readHost(name, run = spawnSync, fetcher = fetchImage) {
   const [owner, repo] = name.split('/');
   const call = (args) => {
     const result = run('gh', args, { encoding: 'utf8' });
+    if (result.error?.code === 'ENOENT') throw new InputError(GH_MISSING);
     if (result.status !== 0) throw new InputError('gh api failed: ' + (result.stderr || 'unknown error'));
     try { return JSON.parse(result.stdout); } catch { throw new InputError('gh api returned invalid JSON'); }
   };
@@ -208,14 +210,16 @@ export function auditHost(surface, { strict = false, name = '' } = {}) {
   const manifests = surface.manifests || {};
   const want = HOST_MANIFESTS.some((f) => manifests[f]) ? projectHost(manifests, surface.kind) : null;
   if (want) manifestFindings(manifests, add);
-  if (!surface.description?.trim()) add('H9', 'Description missing: ' + (want?.description ? 'write the manifest description' : 'write it from the README opening'));
+  // --fix writes only what the manifests project, so where they project nothing the finding names the write a rewrite makes.
+  const edit = 'gh repo edit ' + (name || '<owner/repo>');
+  if (!surface.description?.trim()) add('H9', 'Description missing: ' + (want?.description ? '--fix writes the manifest description' : want ? 'add one to the manifests, then --fix writes it' : 'with no manifest --fix writes none, so write the README opening sentence with ' + edit + ' --description "<sentence>"'));
   else if (want?.description && surface.description !== want.description) add('H11', 'Description differs from the manifest description: ' + want.description);
   else if (surface.description !== sentence) add('H1', 'Review description against README opening and claims');
   if (want?.topics.length) {
     const missing = want.topics.filter((t) => !surface.topics.includes(t));
     const extra = surface.topics.filter((t) => !want.topics.includes(t));
     if (missing.length || extra.length) add('H12', 'Topics differ from the manifests\' keywords:' + (missing.length ? ' missing ' + missing.join(', ') : '') + (extra.length ? (missing.length ? ';' : '') + ' extra ' + extra.join(', ') : ''));
-  } else if (!surface.topics.length) add('H10', 'Topics missing: add keywords to the manifests, or topics from what the README says the repository is');
+  } else if (!surface.topics.length) add('H10', 'Topics missing: with no manifest keywords --fix writes none, so add keywords to the manifests, or topics naming what the README opening says the repository is with ' + edit + ' --add-topic <topic>');
   if (want?.homepage && !selfPage(want.homepage, name) && surface.homepage !== want.homepage) add('H13', 'Homepage differs from the manifest homepage: ' + want.homepage);
   if (surface.topics.some(t => !/^[a-z0-9-]+$/.test(t) || t.length > 50)) add('H2', 'Invalid topic');
   if (surface.topics.length > 20) add('H3', 'More than 20 topics');
@@ -577,8 +581,14 @@ export function audit(root, { kind, loopDirs = [], strict = false, since } = {})
   const rules = buildRules(localDirs);
   const readme = scan(root, 'README.md', resolvedKind, rules);
   // With no AGENTS.md, a CLAUDE.md is the guide an agent reads, so it is audited while the missing AGENTS.md still fails.
-  const agentsMissing = !existsSync(join(root, 'AGENTS.md'));
-  const agents = scan(root, agentsMissing && existsSync(join(root, 'CLAUDE.md')) ? 'CLAUDE.md' : 'AGENTS.md', resolvedKind, rules, 'AGENTS.md');
+  // An AGENTS.md that is a link is audited as the guide it names: where links are off (core.symlinks=false, the default
+  // on Windows) git checks a symlink out as a plain file holding only the target's path, so an AGENTS.md linked to
+  // CLAUDE.md arrives as the one line "CLAUDE.md". A link to no file is no guide.
+  const agentsFile = existsSync(join(root, 'AGENTS.md'));
+  const agentsLink = agentsFile ? linkTarget(root, 'AGENTS.md') : null;
+  const guide = agentsLink ?? (!agentsFile && existsSync(join(root, 'CLAUDE.md')) ? 'CLAUDE.md' : 'AGENTS.md');
+  const agents = scan(root, guide, resolvedKind, rules, 'AGENTS.md');
+  const agentsMissing = !agentsFile || agents.missing;
   const manifests = auditManifests(root);
   const llms = auditLlms(root, resolvedKind, rules);
   const dropped = since === undefined ? null : auditDropped(root, since);
@@ -587,12 +597,21 @@ export function audit(root, { kind, loopDirs = [], strict = false, since } = {})
   for (const hit of all) hit.failing = failing(hit);
   const fails = all.filter((hit) => hit.failing).length + (agentsMissing ? 1 : 0);
   const notes = all.length - all.filter((hit) => hit.failing).length;
-  return { root, kind: resolvedKind, kindSource: kind ? 'given' : 'detected', strict, localDirs, readme, agents, agentsMissing, manifests, llms, dropped, fails, notes, ok: fails === 0 };
+  return { root, kind: resolvedKind, kindSource: kind ? 'given' : 'detected', strict, localDirs, readme, agents, agentsMissing, agentsLink, manifests, llms, dropped, fails, notes, ok: fails === 0 };
+}
+
+// The path a file holds when its whole content is one Markdown file name, as a symlink checked out without link support.
+function linkTarget(root, file) {
+  const path = join(root, file);
+  if (statSync(path).size > 1024) return null;
+  const target = /^\s*(\S+\.md)\s*$/i.exec(readFileSync(path, 'utf8'))?.[1];
+  return target && target !== file ? target : null;
 }
 
 export function format(result) {
   const out = ['kind ' + result.kind + ' (' + result.kindSource + ')' + (result.strict ? ', strict' : '')];
-  if (result.agentsMissing && result.agents.file === 'CLAUDE.md') out.push('AGENTS.md: missing (CLAUDE.md read as the agent guide)');
+  if (result.agentsLink) out.push('AGENTS.md: a link to ' + result.agentsLink + (result.agents.missing ? ', which does not exist' : ', read as the agent guide'));
+  else if (result.agentsMissing && result.agents.file === 'CLAUDE.md') out.push('AGENTS.md: missing (CLAUDE.md read as the agent guide)');
   for (const r of [result.readme, result.agents]) {
     if (r.missing) {
       out.push(r.file + ': missing' + (r.file === 'AGENTS.md' ? ' (agent material in README usually means this file does not exist yet)' : ''));
