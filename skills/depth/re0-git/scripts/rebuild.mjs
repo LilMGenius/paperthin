@@ -5,12 +5,12 @@
 // work (commit-tree builds each commit, merge-tree --write-tree replays a diff onto a new parent, for-each-ref --contains
 // finds the refs, %G? reads a signature); this file orders the calls and checks each result. The caller moves the refs
 // afterwards, once verify passes.
-// Usage: node rebuild.mjs messages --repo <path> --base <commit> --messages <dir>
-//        node rebuild.mjs place --repo <path> --base <commit> --late <commit> --date "<unix-seconds> <+zone>"
-//        node rebuild.mjs drop --repo <path> --base <commit> --drop <sha>... [--messages <dir>]
-//        node rebuild.mjs fold --repo <path> --base <commit> --into <sha> --fold <sha>... [--messages <dir>]
-//        node rebuild.mjs split --repo <path> --base <commit> --at <sha> --path <path>... --message <file> [--messages <dir>]
-//        node rebuild.mjs refs --repo <path> --map <file> [--remote <name>] [--keep <ref>...] [--cites <file>...]
+// Usage: node rebuild.mjs messages --repo <path> --base <commit> [--tip <commit>] --messages <dir>
+//        node rebuild.mjs place --repo <path> --base <commit> [--tip <commit>] --late <commit> --date "<unix-seconds> <+zone>"
+//        node rebuild.mjs drop --repo <path> --base <commit> [--tip <commit>] --drop <sha>... [--messages <dir>]
+//        node rebuild.mjs fold --repo <path> --base <commit> [--tip <commit>] --into <sha> --fold <sha>... [--messages <dir>]
+//        node rebuild.mjs split --repo <path> --base <commit> [--tip <commit>] --at <sha> --path <path>... --message <file> [--messages <dir>]
+//        node rebuild.mjs refs --repo <path> --map <file>... [--remote <name>] [--keep <ref>...] [--cites <file>...]
 //        node rebuild.mjs verify --repo <path> --old <tip> --new <tip> [--placed <new-sha>...] [--dropped <old-sha>...] [--folded <old-sha>...] [--split <new-sha>...] [--tags] [--refs] [--keep <ref>...] [--tag <name>:<old-id>...]
 // Exit codes: 0 done or passed; 1 failed (a git call, a conflict, or a named verify failure); 2 usage or refused input.
 import { execFileSync } from 'node:child_process';
@@ -21,12 +21,12 @@ import { fileURLToPath } from 'node:url';
 import { parseArgs } from 'node:util';
 
 const USAGE = [
-  'usage: node rebuild.mjs messages --repo <path> --base <commit> --messages <dir>',
-  '       node rebuild.mjs place --repo <path> --base <commit> --late <commit> --date "<unix-seconds> <+zone>"',
-  '       node rebuild.mjs drop --repo <path> --base <commit> --drop <sha>... [--messages <dir>]',
-  '       node rebuild.mjs fold --repo <path> --base <commit> --into <sha> --fold <sha>... [--messages <dir>]',
-  '       node rebuild.mjs split --repo <path> --base <commit> --at <sha> --path <path>... --message <file> [--messages <dir>]',
-  '       node rebuild.mjs refs --repo <path> --map <file> [--remote <name>] [--keep <ref>...] [--cites <file>...]',
+  'usage: node rebuild.mjs messages --repo <path> --base <commit> [--tip <commit>] --messages <dir>',
+  '       node rebuild.mjs place --repo <path> --base <commit> [--tip <commit>] --late <commit> --date "<unix-seconds> <+zone>"',
+  '       node rebuild.mjs drop --repo <path> --base <commit> [--tip <commit>] --drop <sha>... [--messages <dir>]',
+  '       node rebuild.mjs fold --repo <path> --base <commit> [--tip <commit>] --into <sha> --fold <sha>... [--messages <dir>]',
+  '       node rebuild.mjs split --repo <path> --base <commit> [--tip <commit>] --at <sha> --path <path>... --message <file> [--messages <dir>]',
+  '       node rebuild.mjs refs --repo <path> --map <file>... [--remote <name>] [--keep <ref>...] [--cites <file>...]',
   '       node rebuild.mjs verify --repo <path> --old <tip> --new <tip> [--placed <new-sha>...] [--dropped <old-sha>...] [--folded <old-sha>...] [--split <new-sha>...] [--tags] [--refs] [--keep <ref>...] [--tag <name>:<old-id>...]',
 ].join('\n');
 
@@ -84,32 +84,52 @@ const resolve = (git, rev, flag) => {
   }
 };
 
-// base..HEAD oldest first, refusing anything but one straight line from base.
-export function linearRange(git, base) {
+// The checked-out branch's full name, or '' when HEAD is detached.
+const checkedOut = (git) => {
+  try {
+    return git(['symbolic-ref', '-q', 'HEAD']);
+  } catch (error) {
+    if (error instanceof CommandError) return '';
+    throw error;
+  }
+};
+
+// base..tip oldest first, refusing anything but one straight line from base. The tip is --tip when given (the new tip an
+// earlier run printed, so a second mode builds on the first without a ref move), else HEAD, which must be a branch: a
+// detached HEAD leaves no branch for the ref moves to follow.
+export function linearRange(git, base, tip) {
   const baseSha = resolve(git, base, '--base');
-  const tipSha = resolve(git, 'HEAD', 'HEAD');
+  if (!tip && !checkedOut(git)) throw new Refusal('HEAD is detached, so no branch would follow the rewrite: check out the branch to rewrite');
+  const head = tip ?? 'HEAD';
+  const tipSha = resolve(git, head, tip ? '--tip' : 'HEAD');
   try {
     git(['merge-base', '--is-ancestor', baseSha, tipSha]);
   } catch (error) {
-    if (error instanceof CommandError) throw new Refusal('--base ' + base + ' is not an ancestor of HEAD');
+    if (error instanceof CommandError) throw new Refusal('--base ' + base + ' is not an ancestor of ' + head);
     throw error;
   }
+  const label = base + '..' + head;
   const lines = git(['rev-list', '--reverse', '--parents', baseSha + '..' + tipSha]).split('\n').filter(Boolean);
-  if (!lines.length) throw new Refusal(base + '..HEAD is empty');
+  if (!lines.length) throw new Refusal(label + ' is empty');
   const merges = lines.filter((entry) => entry.split(' ').length > 2).map((entry) => entry.split(' ')[0]);
   if (merges.length) throw new Refusal('merge commits in range, so the history is not linear: ' + merges.join(', '));
-  return { base: baseSha, tip: tipSha, commits: lines.map((entry) => readCommit(git, entry.split(' ')[0])) };
+  return { base: baseSha, tip: tipSha, label, commits: lines.map((entry) => readCommit(git, entry.split(' ')[0])) };
 }
 
 // A commit id as a message or a record writes it: 7 to 64 lowercase hex digits standing alone.
 const CITED = /(?<![0-9A-Za-z])[0-9a-f]{7,64}(?![0-9A-Za-z])/g;
-// The commit an abbreviated or full id names in this repository, or '' when it names none or more than one.
+// A token of digits alone may be a number (a timestamp, a count) that happens to abbreviate a commit, so it is listed
+// for the human and never rewritten.
+const DIGITS = /^\d+$/;
+// The commit an abbreviated or full id names in this repository, or '' when it names none, more than one, or a commit
+// whose id does not start with it (a ref or tag named in hex, or a tag object's id).
 function citations(git) {
   const seen = new Map();
   return (token) => {
     if (!seen.has(token)) {
       try {
-        seen.set(token, git(['rev-parse', '--verify', '--quiet', token + '^{commit}']));
+        const sha = git(['rev-parse', '--verify', '--quiet', token + '^{commit}']);
+        seen.set(token, sha.startsWith(token) ? sha : '');
       } catch (error) {
         if (!(error instanceof CommandError)) throw error;
         seen.set(token, '');
@@ -119,13 +139,19 @@ function citations(git) {
   };
 }
 
+// Whether a message names a subject: quoted, or as a line of its own (a list marker allowed), never inside a longer phrase.
+const QUOTES = [['"', '"'], ["'", "'"], ['`', '`'], ['“', '”'], ['‘', '’']];
+const namesSubject = (message, subject) => QUOTES.some(([open, close]) => message.includes(open + subject + close))
+  || new RegExp('^[ \\t]*(?:[-*+][ \\t]+|\\d+[.)][ \\t]+)?' + subject.replace(/[.*+?^${}()|[\]\\]/g, '\\$&') + '[ \\t]*$', 'm').test(message);
+
 // Rebuild the plan oldest first on top of base. A commit whose parent and message are unchanged keeps its id, and with it
 // any signature its committer made, unless the repository user committed it unsigned and can sign. Any other is re-made
 // with commit-tree under its own six fields; when its parent's tree moved, merge-tree replays its own diff onto the new
 // parent, then the diff of each commit folded into it. -S goes only on commits the repository user committed, and only
 // when user.signingkey is set; every other commit gets --no-gpg-sign so commit.gpgsign cannot sign it as ours. In each
 // message, an id of a commit this run or known (an earlier run's map) gave a new id is rewritten to the new id at the same
-// length, and an id or the subject of a commit in gone (one that left) is listed under mentions for the human to reword.
+// length, unless it is digits alone, which is listed under ambiguous; an id or the subject of a commit in gone (one that
+// left) is listed under mentions for the human to reword.
 function rebuild(git, base, plan, { known = {}, gone = new Map() } = {}) {
   const user = config(git, 'user.email');
   const key = config(git, 'user.signingkey');
@@ -149,19 +175,25 @@ function rebuild(git, base, plan, { known = {}, gone = new Map() } = {}) {
   const map = {};
   const cited = [];
   const mentions = [];
+  const ambiguous = [];
   for (const { commit, message: given = commit.message, dates, folds = [], fresh = false } of plan) {
     const oldParent = commit.parents[0];
     const cites = [];
+    const unsure = [];
     const named = [];
     const message = given.replace(CITED, (token) => {
       const sha = lookup(token);
       if (gone.has(sha)) named.push({ names: sha, text: token });
       const now = sha && sha !== commit.sha ? map[sha] ?? known[sha] : undefined;
       if (!now || now === sha) return token;
+      if (DIGITS.test(token)) {
+        unsure.push({ old: token, cites: now.slice(0, token.length) });
+        return token;
+      }
       cites.push({ old: token, cites: now.slice(0, token.length) });
       return now.slice(0, token.length);
     });
-    for (const [sha, subject] of gone) if (subject && message.includes(subject)) named.push({ names: sha, text: subject });
+    for (const [sha, subject] of gone) if (subject && namesSubject(message, subject)) named.push({ names: sha, text: subject });
     const mine = Boolean(user) && commit.ce === user;
     if (!fresh && oldParent === parent && message === commit.message && !dates && !folds.length && !(mine && key && !commit.signed)) {
       map[commit.sha] = commit.sha;
@@ -179,9 +211,10 @@ function rebuild(git, base, plan, { known = {}, gone = new Map() } = {}) {
       map[commit.sha] = parent;
     }
     cited.push(...cites.map((entry) => ({ commit: commit.sha, new: parent, ...entry })));
+    ambiguous.push(...unsure.map((entry) => ({ commit: commit.sha, new: parent, ...entry })));
     mentions.push(...named.map((entry) => ({ commit: commit.sha, new: parent, ...entry })));
   }
-  return { map, tip: parent, cited, mentions, signing: !ours ? 'not needed' : unsigned ? 'unavailable: user.signingkey is unset, so ' + unsigned + ' commit(s) you committed were left unsigned' : 'signed' };
+  return { map, tip: parent, cited, ambiguous, mentions, signing: !ours ? 'not needed' : unsigned ? 'unavailable: user.signingkey is unset, so ' + unsigned + ' commit(s) you committed were left unsigned' : 'signed' };
 }
 
 // The subject of each commit that left, as mentions match it: one word, or one a kept commit shares (the original a
@@ -193,29 +226,29 @@ const subjects = (left, kept) => {
 };
 
 // The new message of each commit a <dir>/<full-sha>.txt file names; a file naming any other commit is refused.
-function readMessages(dir, kept, base) {
+function readMessages(dir, kept, range) {
   if (!dir) return {};
   if (!existsSync(dir) || !statSync(dir).isDirectory()) throw new Refusal('--messages ' + dir + ' is not a directory');
   const names = readdirSync(dir).filter((name) => /^[0-9a-f]{40,64}\.txt$/.test(name));
   const stray = names.filter((name) => !kept.has(name.slice(0, -4)));
-  if (stray.length) throw new Refusal('message files name commits outside ' + base + '..HEAD or leaving it: ' + stray.join(', '));
+  if (stray.length) throw new Refusal('message files name commits outside ' + range.label + ' or leaving it: ' + stray.join(', '));
   return Object.fromEntries(names.map((name) => [name.slice(0, -4), readFileSync(join(dir, name), 'utf8')]));
 }
 
-const output = (range, result, extra = {}) => ({ base: range.base, old: range.tip, new: result.tip, map: result.map, ...extra, cited: result.cited, mentions: result.mentions, signing: result.signing });
+const output = (range, result, extra = {}) => ({ base: range.base, old: range.tip, new: result.tip, map: result.map, ...extra, cited: result.cited, ambiguous: result.ambiguous, mentions: result.mentions, signing: result.signing });
 
-export function messages(git, { base, messages: dir }) {
-  const range = linearRange(git, base);
-  const texts = readMessages(dir, new Set(range.commits.map((commit) => commit.sha)), base);
+export function messages(git, { base, tip, messages: dir }) {
+  const range = linearRange(git, base, tip);
+  const texts = readMessages(dir, new Set(range.commits.map((commit) => commit.sha)), range);
   return output(range, rebuild(git, range.base, range.commits.map((commit) => ({ commit, message: texts[commit.sha] }))));
 }
 
-export function place(git, { base, late, date }) {
+export function place(git, { base, tip, late, date }) {
   if (!DATE.test(date)) throw new Refusal('--date must be "<unix-seconds> <+zone>", such as "1767225600 +0900"');
-  const range = linearRange(git, base);
+  const range = linearRange(git, base, tip);
   const lateSha = resolve(git, late, '--late');
   const index = range.commits.findIndex((commit) => commit.sha === lateSha);
-  if (index < 0) throw new Refusal('--late ' + late + ' is not in ' + base + '..HEAD');
+  if (index < 0) throw new Refusal('--late ' + late + ' is not in ' + range.label);
   const when = seconds(date);
   if (seconds(readCommit(git, range.base).cd) > when) throw new Refusal('--date falls before the committer date of --base, so pass an earlier --base');
   const others = range.commits.filter((_, i) => i !== index);
@@ -231,13 +264,13 @@ export function place(git, { base, late, date }) {
 // A rejected or duplicate commit leaves history, and every later commit is rebuilt on the tree its own diff makes without
 // it. A kept message that still names a dropped commit, by id or subject, is listed under mentions, and a message file
 // rewrites it in the same rebuild.
-export function drop(git, { base, drop: revs, messages: dir }) {
-  const range = linearRange(git, base);
+export function drop(git, { base, tip, drop: revs, messages: dir }) {
+  const range = linearRange(git, base, tip);
   const shas = new Set(revs.map((rev) => resolve(git, rev, '--drop')));
   const missing = [...shas].filter((sha) => !range.commits.some((commit) => commit.sha === sha));
-  if (missing.length) throw new Refusal('--drop names commits outside ' + base + '..HEAD: ' + missing.join(', '));
+  if (missing.length) throw new Refusal('--drop names commits outside ' + range.label + ': ' + missing.join(', '));
   const kept = range.commits.filter((commit) => !shas.has(commit.sha));
-  const texts = readMessages(dir, new Set(kept.map((commit) => commit.sha)), base);
+  const texts = readMessages(dir, new Set(kept.map((commit) => commit.sha)), range);
   const gone = subjects(range.commits.filter((commit) => shas.has(commit.sha)), kept);
   return output(range, rebuild(git, range.base, kept.map((commit) => ({ commit, message: texts[commit.sha] })), { gone }), { dropped: [...shas] });
 }
@@ -246,13 +279,13 @@ export function drop(git, { base, drop: revs, messages: dir }) {
 // own message or a message file's; both keep its six fields, and every later commit is rebuilt on its own diff. The first
 // is made from a commit that applies only the named paths to the old parent, so that a moved parent replays it like any
 // other diff, and the rest replays from there.
-export function split(git, { base, at, path: paths, message: file, messages: dir }) {
-  const range = linearRange(git, base);
+export function split(git, { base, tip, at, path: paths, message: file, messages: dir }) {
+  const range = linearRange(git, base, tip);
   const target = resolve(git, at, '--at');
   const commit = range.commits.find((candidate) => candidate.sha === target);
-  if (!commit) throw new Refusal('--at ' + at + ' is not in ' + base + '..HEAD');
+  if (!commit) throw new Refusal('--at ' + at + ' is not in ' + range.label);
   if (!existsSync(file) || !statSync(file).isFile()) throw new Refusal('--message ' + file + ' is not a file');
-  const texts = readMessages(dir, new Set(range.commits.map((candidate) => candidate.sha)), base);
+  const texts = readMessages(dir, new Set(range.commits.map((candidate) => candidate.sha)), range);
   const idle = paths.filter((path) => !git(['diff-tree', '-r', '--name-only', '--no-commit-id', commit.parents[0], commit.sha, '--', path]));
   if (idle.length) throw new Refusal('--path names what ' + commit.sha + ' does not change: ' + idle.join(', '));
   const changes = git(['diff-tree', '-r', '-z', '--no-renames', '--no-commit-id', commit.parents[0], commit.sha, '--', ...paths], { raw: true }).split('\0').filter(Boolean);
@@ -287,21 +320,21 @@ export function split(git, { base, at, path: paths, message: file, messages: dir
 // every later commit is rebuilt on the tree its own diff makes there. The kept commit's committer is named for every
 // folded diff, so a commit someone else committed takes only diffs that committer committed. Folded authors other than
 // the kept one's are listed, never written: whether one earns a co-author trailer is the message's call.
-export function fold(git, { base, into, fold: revs, messages: dir }) {
-  const range = linearRange(git, base);
+export function fold(git, { base, tip, into, fold: revs, messages: dir }) {
+  const range = linearRange(git, base, tip);
   const inRange = (sha) => range.commits.some((commit) => commit.sha === sha);
   const target = resolve(git, into, '--into');
-  if (!inRange(target)) throw new Refusal('--into ' + into + ' is not in ' + base + '..HEAD');
+  if (!inRange(target)) throw new Refusal('--into ' + into + ' is not in ' + range.label);
   const folds = new Set(revs.map((rev) => resolve(git, rev, '--fold')));
   if (folds.has(target)) throw new Refusal('--fold names --into ' + into + ', and a commit cannot fold into itself');
   const missing = [...folds].filter((sha) => !inRange(sha));
-  if (missing.length) throw new Refusal('--fold names commits outside ' + base + '..HEAD: ' + missing.join(', '));
+  if (missing.length) throw new Refusal('--fold names commits outside ' + range.label + ': ' + missing.join(', '));
   const owner = range.commits.find((commit) => commit.sha === target);
   const folded = range.commits.filter((commit) => folds.has(commit.sha));
   const foreign = owner.ce !== config(git, 'user.email') ? folded.filter((commit) => commit.ce !== owner.ce).map((commit) => commit.sha) : [];
   if (foreign.length) throw new Refusal('--into ' + into + ' was committed by ' + owner.ce + ', who would be named for diffs another committer made: ' + foreign.join(', '));
   const kept = range.commits.filter((commit) => !folds.has(commit.sha));
-  const texts = readMessages(dir, new Set(kept.map((commit) => commit.sha)), base);
+  const texts = readMessages(dir, new Set(kept.map((commit) => commit.sha)), range);
   const plan = kept.map((commit) => ({ commit, message: texts[commit.sha], ...(commit.sha === target ? { folds: folded } : {}) }));
   const result = rebuild(git, range.base, plan, { gone: subjects(folded, kept) });
   const authors = [...new Set(folded.filter((commit) => commit.ae !== owner.ae).map((commit) => commit.an + ' <' + commit.ae + '>'))];
@@ -414,6 +447,9 @@ export function verify(git, { old, new: tip, placed = [], dropped = [], folded =
   const held = refs ? checkRefs(git, { before, next, gone, kept }) : [];
   checks.refs = refs ? (held.length ? 'fail' : 'pass') : 'not needed';
   failures.push(...held.map((entry) => 'refs: ' + entry.ref + ' still holds ' + entry.commit + ', which has a new id or left'));
+  const notes = refs ? checkNotes(git, { before, next, kept }) : [];
+  checks.notes = refs ? (notes.length ? 'fail' : 'pass') : 'not needed';
+  failures.push(...notes);
   return { ok: failures.length === 0, base, old: oldSha, new: newSha, checks, failures, ...(checks.signing === 'unavailable' ? { unsigned } : {}), ...(left ? { left } : {}), ...(refs ? { kept: [...kept] } : {}) };
 }
 
@@ -427,6 +463,22 @@ function checkRefs(git, { before, next, gone, kept }) {
     .map((line) => line.split('\0'))
     .filter(([ref, id, peeled]) => !ref.startsWith('refs/remotes/') && !kept.has(ref) && !(ref.startsWith('refs/tags/') && inOld.has(peeled || id)))
     .map(([ref]) => ({ ref, commit: moved.sha }));
+}
+
+// No notes ref outside --keep may still hold a note on an old commit that has a new id; a note on a commit that left is
+// refs's to list under left.
+function checkNotes(git, { before, next, kept }) {
+  const inOld = new Set(before.map((commit) => commit.sha));
+  const problems = [];
+  for (const ref of git(['for-each-ref', '--format=%(refname)', 'refs/notes']).split('\n').filter(Boolean)) {
+    if (kept.has(ref)) continue;
+    for (const line of git(['notes', '--ref', ref, 'list']).split('\n').filter(Boolean)) {
+      const annotated = line.split(' ')[1];
+      const now = next.get(annotated);
+      if (inOld.has(annotated) && now && now !== annotated) problems.push('notes: ' + ref + ' still holds a note on ' + annotated + ', whose new id is ' + now);
+    }
+  }
+  return problems;
 }
 
 // A tag object as header lines and message, any signature block after the message set aside.
@@ -504,38 +556,52 @@ function checkTags(git, { user, key, tag, before, next, gone, kept }) {
 
 // The ref moves a rebuild's map implies, planned without moving any ref. The map is the JSON a mode printed, or the same
 // shape from another tool that rewrote history: map holds old -> new ids, a null new id or a dropped or folded list names
-// a commit that left. Every ref outside refs/remotes that contains a commit the map moved or took out is found with
-// for-each-ref --contains, fewest commits first so a shorter line is carried before a longer one that holds it:
+// a commit that left. Several maps, one per run of a chain whose later runs built on the earlier ones' tips (--tip), are
+// followed in order, so each old id takes the id the last run gave it. Every ref outside refs/remotes that contains a
+// commit the maps moved or took out is found with for-each-ref --contains, fewest commits first so a shorter line is
+// carried before a longer one that holds it:
 // - one on a moved commit takes its new id: the checked-out branch under checkout, the user's annotated tag under sign
 //   (git tag -s, as only the tagger can sign), another tagger's annotated tag remade by mktag, the rest as update-ref
 //   lines in stdin, each line holding the old id so the transaction refuses a ref that moved since;
 // - one with commits of its own on top is carried: those commits are rebuilt onto the new id by the rebuild rules;
 // - one on or above a commit that left, carrying a merge, checked out in another worktree, or named by --keep, is
 //   listed under left or kept for the human.
-// Notes on a moved commit get a copy command. With --remote, ls-remote reads what the remote holds now: a ref it holds
-// at the old id gets a push leased on that id, and a branch that took commits after the local old tip has them carried
-// onto the new tip, which the local ref then takes, leased on what the remote holds. --cites lists each line of a record
-// file that cites an old id, with the new id at the same length, or null for a commit that left.
-export function refs(git, { map: file, remote, keep = [], cites = [] }) {
-  let input;
-  try {
-    input = JSON.parse(readFileSync(file, 'utf8'));
-  } catch {
-    throw new Refusal('--map ' + file + ' is not a readable JSON file');
+// Notes on a moved commit get a copy command and then a remove command, so no note stays on the old id. A detached HEAD on
+// the old line is listed under left, since no branch moves it. With --remote, ls-remote reads what the remote holds now:
+// a ref it holds at the old id gets a push leased on that id, and a branch that took commits after the local old tip has
+// them carried onto the new tip, which the local ref then takes, leased on what the remote holds. --cites lists each line
+// of a record file that cites an old id, with the new id at the same length, or null for a commit that left; a citation
+// of digits alone goes under ambiguous instead. cleanup names the folder the sign messages were written to.
+export function refs(git, { map: files, remote, keep = [], cites = [] }) {
+  // One old id to its id after every map in order, null once a map took it out.
+  const chain = new Map();
+  for (const file of files) {
+    let input;
+    try {
+      input = JSON.parse(readFileSync(file, 'utf8'));
+    } catch {
+      throw new Refusal('--map ' + file + ' is not a readable JSON file');
+    }
+    if (!input || typeof input.map !== 'object' || input.map === null) throw new Refusal('--map ' + file + ' holds no map of old to new ids');
+    const step = new Map();
+    for (const [old, now] of Object.entries(input.map)) step.set(resolve(git, old, '--map'), now == null ? null : resolve(git, now, '--map'));
+    for (const old of [...(input.dropped ?? []), ...(input.folded ?? [])]) step.set(resolve(git, old, '--map'), null);
+    const followed = new Set();
+    for (const [old, now] of chain) {
+      if (!now || !step.has(now)) continue;
+      chain.set(old, step.get(now));
+      followed.add(now);
+    }
+    for (const [old, now] of step) if (!followed.has(old) && !chain.has(old)) chain.set(old, now);
   }
-  if (!input || typeof input.map !== 'object' || input.map === null) throw new Refusal('--map ' + file + ' holds no map of old to new ids');
   const moved = new Map();
   const gone = new Set();
-  const named = new Set();
-  for (const [old, now] of Object.entries(input.map)) {
-    const sha = resolve(git, old, '--map');
-    named.add(sha);
-    if (now == null) gone.add(sha);
-    else if (resolve(git, now, '--map') !== sha) moved.set(sha, resolve(git, now, '--map'));
+  const named = new Set(chain.keys());
+  for (const [old, now] of chain) {
+    if (now === null) gone.add(old);
+    else if (now !== old) moved.set(old, now);
   }
-  for (const old of [...(input.dropped ?? []), ...(input.folded ?? [])]) gone.add(resolve(git, old, '--map'));
-  for (const sha of gone) named.add(sha);
-  const plan = { checkout: null, stdin: '', sign: [], notes: [], push: [], carried: [], left: [], kept: [], cites: [] };
+  const plan = { checkout: null, stdin: '', sign: [], notes: [], push: [], carried: [], left: [], kept: [], cites: [], ambiguous: [], cleanup: [] };
   const touched = [...moved.keys(), ...gone];
   const user = config(git, 'user.email');
   const lookup = citations(git);
@@ -564,18 +630,11 @@ export function refs(git, { map: file, remote, keep = [], cites = [] }) {
       moved.set(old, now);
       named.add(old);
     }
-    plan.carried.push({ ref, onto, map: result.map, cited: result.cited, mentions: result.mentions });
+    plan.carried.push({ ref, onto, map: result.map, cited: result.cited, ambiguous: result.ambiguous, mentions: result.mentions });
     return result.tip;
   };
 
-  const current = (() => {
-    try {
-      return git(['symbolic-ref', '-q', 'HEAD']);
-    } catch (error) {
-      if (error instanceof CommandError) return '';
-      throw error;
-    }
-  })();
+  const current = checkedOut(git);
   const elsewhere = new Set(git(['worktree', 'list', '--porcelain']).split('\n').filter((line) => line.startsWith('branch ')).map((line) => line.slice(7)).filter((ref) => ref !== current));
   const found = new Map();
   for (let i = 0; i < touched.length; i += 200) {
@@ -627,7 +686,10 @@ export function refs(git, { map: file, remote, keep = [], cites = [] }) {
           leave(ref, commit, 'it is your annotated tag outside refs/tags, which git tag -s cannot remake');
           continue;
         }
-        if (!signDir.path) signDir.path = mkdtempSync(join(tmpdir(), 're0-git-tags-'));
+        if (!signDir.path) {
+          signDir.path = mkdtempSync(join(tmpdir(), 're0-git-tags-'));
+          plan.cleanup.push(signDir.path);
+        }
         const name = ref.slice('refs/tags/'.length);
         const message = join(signDir.path, plan.sign.length + '.txt');
         writeFileSync(message, tag.message);
@@ -644,6 +706,10 @@ export function refs(git, { map: file, remote, keep = [], cites = [] }) {
     if (ref === current) planned.set(ref, { old: id, new: now, how: 'checkout' });
     else if (elsewhere.has(ref)) leave(ref, commit, 'it is checked out in another worktree');
     else planned.set(ref, { old: id, new: now, how: 'update' });
+  }
+  if (!current) {
+    const head = resolve(git, 'HEAD', 'HEAD');
+    if (touched.some((sha) => ancestor(sha, head))) leave('HEAD', head, 'HEAD is detached on the old line, so no branch move brings it along: check out the branch that holds the new tip');
   }
 
   if (remote) {
@@ -691,9 +757,13 @@ export function refs(git, { map: file, remote, keep = [], cites = [] }) {
     else if (entry.how === 'update') plan.stdin += 'update ' + ref + ' ' + entry.new + ' ' + entry.old + '\n';
   }
   for (const ref of git(['for-each-ref', '--format=%(refname)', 'refs/notes']).split('\n').filter(Boolean)) {
-    for (const line of git(['notes', '--ref', ref, 'list']).split('\n').filter(Boolean)) {
-      const annotated = line.split(' ')[1];
-      if (moved.has(annotated)) plan.notes.push(['notes', '--ref', ref, 'copy', annotated, moved.get(annotated)]);
+    const annotations = git(['notes', '--ref', ref, 'list']).split('\n').filter(Boolean).map((line) => line.split(' ')[1]);
+    if (keep.includes(ref)) {
+      if (annotations.some((annotated) => moved.has(annotated) || gone.has(annotated))) plan.kept.push(ref);
+      continue;
+    }
+    for (const annotated of annotations) {
+      if (moved.has(annotated)) plan.notes.push(['notes', '--ref', ref, 'copy', annotated, moved.get(annotated)], ['notes', '--ref', ref, 'remove', annotated]);
       else if (gone.has(annotated)) leave(ref, annotated, 'it holds a note on a commit that left');
     }
   }
@@ -702,8 +772,9 @@ export function refs(git, { map: file, remote, keep = [], cites = [] }) {
     readFileSync(path, 'utf8').split('\n').forEach((text, i) => {
       for (const [token] of text.matchAll(CITED)) {
         const sha = lookup(token);
-        if (moved.has(sha)) plan.cites.push({ file: path, line: i + 1, old: token, new: moved.get(sha).slice(0, token.length) });
-        else if (gone.has(sha)) plan.cites.push({ file: path, line: i + 1, old: token, new: null });
+        if (!moved.has(sha) && !gone.has(sha)) continue;
+        const entry = { file: path, line: i + 1, old: token, new: moved.has(sha) ? moved.get(sha).slice(0, token.length) : null };
+        (DIGITS.test(token) ? plan.ambiguous : plan.cites).push(entry);
       }
     });
   }
@@ -717,11 +788,11 @@ export function main(argv) {
   let command;
   try {
     ({ values, positionals: [command] } = parseArgs({ args: argv, allowPositionals: true, options: {
-      repo: { type: 'string' }, base: { type: 'string' }, messages: { type: 'string' }, late: { type: 'string' }, date: { type: 'string' },
+      repo: { type: 'string' }, base: { type: 'string' }, tip: { type: 'string' }, messages: { type: 'string' }, late: { type: 'string' }, date: { type: 'string' },
       old: { type: 'string' }, new: { type: 'string' }, placed: { type: 'string', multiple: true }, drop: { type: 'string', multiple: true }, dropped: { type: 'string', multiple: true },
       into: { type: 'string' }, fold: { type: 'string', multiple: true }, folded: { type: 'string', multiple: true }, tags: { type: 'boolean' }, tag: { type: 'string', multiple: true }, help: { type: 'boolean' },
       at: { type: 'string' }, path: { type: 'string', multiple: true }, message: { type: 'string' }, split: { type: 'string', multiple: true },
-      map: { type: 'string' }, remote: { type: 'string' }, keep: { type: 'string', multiple: true }, cites: { type: 'string', multiple: true }, refs: { type: 'boolean' },
+      map: { type: 'string', multiple: true }, remote: { type: 'string' }, keep: { type: 'string', multiple: true }, cites: { type: 'string', multiple: true }, refs: { type: 'boolean' },
     } }));
     if (values.help) {
       console.log(USAGE);
