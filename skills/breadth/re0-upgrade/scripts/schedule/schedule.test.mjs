@@ -5,7 +5,7 @@ import { mkdtempSync, readFileSync, rmSync, symlinkSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { cronInstall, cronRemove, jobArgs, lastRun, launchdPlist, logFile, namesToAdd, npxCommand, rotate, staleNote, systemdUnits, tagFromRedirect, windowsTask } from './schedule.mjs';
+import { cronInstall, cronRemove, heldBack, jobArgs, lastRun, launchdPlist, logFile, namesToAdd, npxCommand, readArgs, rotate, staleNote, systemdUnits, tagFromRedirect, windowsTask } from './schedule.mjs';
 import { readRules } from '../upgrade.mjs';
 
 const here = dirname(fileURLToPath(import.meta.url));
@@ -22,6 +22,18 @@ const argv = jobArgs(job);
 test('the job runs the script verb run under its own name, carrying --home only when one is given', () => {
   assert.deepEqual(argv, [job.node, job.script, 'run', '--name', 'paperthin-update']);
   assert.deepEqual(jobArgs({ ...job, home: '/tmp/h' }).slice(-2), ['--home', '/tmp/h']);
+});
+
+test('the job carries one --skip per catalog skill the user declined, after its name and home', () => {
+  assert.deepEqual(jobArgs({ ...job, home: '/tmp/h', skip: ['hate', 'elon'] }).slice(3), ['--name', 'paperthin-update', '--home', '/tmp/h', '--skip', 'hate', '--skip', 'elon']);
+  assert.deepEqual(jobArgs({ ...job, skip: [] }), argv, 'nothing declined writes no flag');
+});
+
+test('the --skip names install reads are the ones the run reads back from the job argv, each once', () => {
+  const install = readArgs(['install', '--skip', 'hate', '--skip', 'elon', '--skip', 'hate']);
+  assert.deepEqual(install, { verb: 'install', name: 'paperthin-update', home: undefined, skip: ['hate', 'elon'] });
+  assert.deepEqual(readArgs(jobArgs({ ...job, ...install }).slice(2)), { ...install, verb: 'run' });
+  assert.deepEqual(readArgs(['run']).skip, [], 'a job installed with nothing declined skips nothing');
 });
 
 test('the latest tag is read from the redirect github.com answers, and a page with no release names none', () => {
@@ -78,9 +90,21 @@ test('the catalog diff adds every latest catalog name not installed, and nothing
   assert.deepEqual(namesToAdd(catalog, ['someone-else']), [], 'the job never installs paperthin from nothing');
 });
 
+test('the catalog diff never adds a declined skill, whether or not anything else is missing', () => {
+  const catalog = ['re0', 'sip', 'hate', 'new-one'];
+  assert.deepEqual(namesToAdd(catalog, ['re0', 'sip'], ['hate']), ['new-one']);
+  assert.deepEqual(namesToAdd(catalog, ['re0', 'sip', 'new-one'], ['hate']), []);
+});
+
+test('a decline follows its skill through a later rename, and a retired one holds back nothing', () => {
+  const rules = readRules(readFileSync(join(here, '..', '..', 'SKILL.md'), 'utf8'));
+  assert.deepEqual(heldBack(rules, ['hate', 'catchup', 're0-decide']), ['hate', 'recap0']);
+  assert.deepEqual(heldBack(rules, ['catchup', 'recap0']), ['recap0'], 'each name once');
+});
+
 test('the run names each stale name it leaves installed, since skills update keeps a skill deleted upstream', () => {
   const rules = readRules(readFileSync(join(here, '..', '..', 'SKILL.md'), 'utf8'));
-  assert.equal(staleNote(rules, ['catchup', 're0-decide', 'recap0', 're0', 'someone-else']), 'stale, kept until re0-upgrade retires them: catchup (now recap0), re0-decide (retired)');
+  assert.equal(staleNote(rules, ['catchup', 're0-decide', 'recap0', 're0', 'someone-else']), 'stale, kept until re0-upgrade removes them: catchup (now recap0), re0-decide (retired)');
   assert.equal(staleNote(rules, ['recap0', 're0']), null, 'a current install has nothing to name');
 });
 
@@ -121,7 +145,7 @@ test('npx runs as node plus npm npx-cli.js beside the node binary, never a bare 
 
 test('usage errors exit 2 and help exits 0 through the junction', () => {
   assert.equal(run(['--help']).status, 0);
-  for (const args of [[], ['frobnicate'], ['status', '--name', '../x'], ['status', '--home', scratch], ['uninstall', '--home', scratch], ['install', '--bogus']]) {
+  for (const args of [[], ['frobnicate'], ['status', '--name', '../x'], ['status', '--home', scratch], ['uninstall', '--home', scratch], ['install', '--bogus'], ['status', '--skip', 'hate'], ['uninstall', '--skip', 'hate'], ['install', '--skip', '../x'], ['run', '--skip', 'Hate Me']]) {
     const out = run(args);
     assert.equal(out.status, 2, args.join(' ') + ': ' + out.stdout + out.stderr);
     assert.match(out.stderr, /^re0-upgrade schedule: /);

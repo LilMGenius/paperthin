@@ -3,14 +3,15 @@
 // first install. Claude Code and Codex plugin installs need none of this: each host updates its own marketplace plugins.
 // The job runs daily at the user's local 00:00, the day boundary on a round clock mark, so it runs once per calendar day,
 // and each adapter catches a missed midnight up at the next login or wake (StartWhenAvailable, Persistent=true, launchd's
-// own coalescing). Each run updates every global skill, then adds the latest release's catalog skills that are not
-// installed yet, since skills update never adds a skill shipped after the install. It removes nothing: a renamed or
+// own coalescing). Each run updates every global skill, then adds the latest release's catalog skills that are neither
+// installed yet nor declined, since skills update never adds a skill shipped after the install. It removes nothing: a renamed or
 // retired name stays until re0-upgrade runs, and the log names it. No dependencies; per-OS adapters below.
-// Usage: node schedule.mjs install [--name <job>] [--home <dir>]
+// Usage: node schedule.mjs install [--name <job>] [--home <dir>] [--skip <skill>]...
 //        node schedule.mjs status [--name <job>]
-//        node schedule.mjs run [--name <job>] [--home <dir>]
+//        node schedule.mjs run [--name <job>] [--home <dir>] [--skip <skill>]...
 //        node schedule.mjs uninstall [--name <job>]
 // --home points the skills CLI at another home directory (a throwaway one in a test); it is written into the job.
+// --skip names a catalog skill the user declined, which no run adds; install writes each one into the job.
 // Exit codes: 0 done (status: the job is registered); 1 a run, a scheduler command or a status lookup failed; 2 usage.
 import { spawnSync } from 'node:child_process';
 import { existsSync, mkdirSync, readFileSync, realpathSync, rmSync, statSync, writeFileSync } from 'node:fs';
@@ -20,9 +21,10 @@ import { fileURLToPath } from 'node:url';
 import { parseArgs } from 'node:util';
 import { classify, readInstalled, readRules } from '../upgrade.mjs';
 
-const USAGE = 'usage: node schedule.mjs install|status|run|uninstall [--name <job>] [--home <dir>]  (--home: install and run only)';
+const USAGE = 'usage: node schedule.mjs install|status|run|uninstall [--name <job>] [--home <dir>] [--skip <skill>]...  (--home, --skip: install and run only)';
 const DEFAULT_NAME = 'paperthin-update';
 const JOB_NAME = /^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$/;
+const SKILL_NAME = /^[a-z0-9][a-z0-9-]{0,63}$/;
 const KEEP = 10;
 const OUTPUT_CAP = 4000;
 const STEP_TIMEOUT = 30 * 60 * 1000;
@@ -36,7 +38,7 @@ const CRON_MARK = ' # paperthin-job:';
 
 class Usage extends Error {}
 
-export const jobArgs = ({ node, script, name, home }) => [node, script, 'run', '--name', name, ...(home ? ['--home', home] : [])];
+export const jobArgs = ({ node, script, name, home, skip = [] }) => [node, script, 'run', '--name', name, ...(home ? ['--home', home] : []), ...skip.flatMap((skill) => ['--skip', skill])];
 
 // Element text only, so quotes stay literal.
 const xml = (text) => String(text).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
@@ -143,15 +145,22 @@ export function cronInstall(table, job) {
   return (kept ? kept + '\n' : '') + '0 0 * * * ' + jobArgs(job).map(shQuote).join(' ') + CRON_MARK + job.name + '\n';
 }
 
-// The job only keeps an existing install current: where no catalog skill is installed it adds nothing.
-export function namesToAdd(catalog, installed) {
+// The job only keeps an existing install current: where no catalog skill is installed it adds nothing, and it never adds
+// a skill the user declined.
+export function namesToAdd(catalog, installed, skip = []) {
   const have = new Set(installed);
-  return catalog.some((name) => have.has(name)) ? catalog.filter((name) => !have.has(name)) : [];
+  const declined = new Set(skip);
+  return catalog.some((name) => have.has(name)) ? catalog.filter((name) => !have.has(name) && !declined.has(name)) : [];
+}
+
+// A declined name the latest release renamed holds back its final current name; a retired one holds back nothing.
+export function heldBack(rules, skip) {
+  return [...new Set(skip.map((name) => (rules.finals.has(name) ? rules.finals.get(name) : name)).filter(Boolean))];
 }
 
 // skills update warns about a skill deleted upstream, keeps it and still exits 0, and the job removes nothing, so a
 // renamed or retired name stays installed until re0-upgrade runs. The log line names each one, and status repeats it.
-const STALE = 'stale, kept until re0-upgrade retires them: ';
+const STALE = 'stale, kept until re0-upgrade removes them: ';
 
 export function staleNote(rules, installed) {
   const { stale } = classify(rules, installed);
@@ -230,7 +239,7 @@ async function latestRules() {
   return { tag, rules: readRules(await raw.text()) };
 }
 
-async function runOnce({ name, home }) {
+async function runOnce({ name, home, skip }) {
   const file = logFile(process.platform, process.env, homedir(), name);
   const lines = ['=== run ' + new Date().toISOString()];
   const note = (text) => lines.push(text.replace(/\n*$/, ''));
@@ -244,8 +253,9 @@ async function runOnce({ name, home }) {
     const { catalog } = rules;
     const skillsDir = join(home || homedir(), '.agents', 'skills');
     const installed = existsSync(skillsDir) ? readInstalled(skillsDir) : [];
-    const add = namesToAdd(catalog, installed);
-    note('catalog of ' + tag + ': ' + catalog.length + ' skills; installed in ' + skillsDir + ': ' + installed.length + '; to add: ' + (add.length ? add.join(', ') : 'none'));
+    const declined = heldBack(rules, skip);
+    const add = namesToAdd(catalog, installed, declined);
+    note('catalog of ' + tag + ': ' + catalog.length + ' skills; installed in ' + skillsDir + ': ' + installed.length + '; to add: ' + (add.length ? add.join(', ') : 'none') + (declined.length ? '; declined, never added: ' + declined.join(', ') : ''));
     const stale = staleNote(rules, installed);
     if (stale) note(stale);
     if (add.length) {
@@ -387,19 +397,24 @@ function status(name) {
   return job.registered ? 0 : 1;
 }
 
+// Throws a TypeError or Usage on a usage error; the job's own command line, jobArgs without node and script, reads back
+// as the run it was installed for.
+export function readArgs(argv) {
+  const { values, positionals: [verb] } = parseArgs({ args: argv, allowPositionals: true, options: { name: { type: 'string' }, home: { type: 'string' }, skip: { type: 'string', multiple: true }, help: { type: 'boolean' } } });
+  if (values.help) return { help: true };
+  if (!['install', 'status', 'run', 'uninstall'].includes(verb)) throw new Usage('name install, status, run or uninstall');
+  if (values.name !== undefined && !JOB_NAME.test(values.name)) throw new Usage('--name ' + values.name + ' is not a plain job name (letters, digits, dot, dash, underscore)');
+  if (values.home !== undefined && !['install', 'run'].includes(verb)) throw new Usage('--home is for install and run only');
+  if (values.home !== undefined && !statSync(values.home, { throwIfNoEntry: false })?.isDirectory()) throw new Usage('--home ' + values.home + ' is not a directory');
+  if (values.skip !== undefined && !['install', 'run'].includes(verb)) throw new Usage('--skip is for install and run only');
+  for (const skill of values.skip || []) if (!SKILL_NAME.test(skill)) throw new Usage('--skip ' + skill + ' is not a skill name (lowercase letters, digits, dash)');
+  return { verb, name: values.name || DEFAULT_NAME, home: values.home && resolve(values.home), skip: [...new Set(values.skip || [])] };
+}
+
 export async function main(argv) {
-  let values;
-  let verb;
+  let args;
   try {
-    ({ values, positionals: [verb] } = parseArgs({ args: argv, allowPositionals: true, options: { name: { type: 'string' }, home: { type: 'string' }, help: { type: 'boolean' } } }));
-    if (values.help) {
-      console.log(USAGE);
-      return 0;
-    }
-    if (!['install', 'status', 'run', 'uninstall'].includes(verb)) throw new Usage('name install, status, run or uninstall');
-    if (values.name !== undefined && !JOB_NAME.test(values.name)) throw new Usage('--name ' + values.name + ' is not a plain job name (letters, digits, dot, dash, underscore)');
-    if (values.home !== undefined && !['install', 'run'].includes(verb)) throw new Usage('--home is for install and run only');
-    if (values.home !== undefined && !statSync(values.home, { throwIfNoEntry: false })?.isDirectory()) throw new Usage('--home ' + values.home + ' is not a directory');
+    args = readArgs(argv);
   } catch (error) {
     if (error instanceof TypeError || error instanceof Usage) {
       console.error('re0-upgrade schedule: ' + error.message + '\n' + USAGE);
@@ -407,16 +422,19 @@ export async function main(argv) {
     }
     throw error;
   }
-  const name = values.name || DEFAULT_NAME;
-  const home = values.home && resolve(values.home);
+  if (args.help) {
+    console.log(USAGE);
+    return 0;
+  }
+  const { verb, name, home, skip } = args;
   try {
-    if (verb === 'run') return await runOnce({ name, home });
+    if (verb === 'run') return await runOnce({ name, home, skip });
     if (verb === 'status') return status(name);
     const [platform, os] = adapter();
     // The job keeps the path it was installed from: an installed skill's link path survives every skills update.
-    if (verb === 'install') os.install({ name, home, node: process.execPath, script: resolve(process.argv[1]) });
+    if (verb === 'install') os.install({ name, home, skip, node: process.execPath, script: resolve(process.argv[1]) });
     else if (os.query(name).registered) os.remove(name);
-    console.log(JSON.stringify({ name, platform, [verb === 'install' ? 'installed' : 'uninstalled']: true }, null, 2));
+    console.log(JSON.stringify({ name, platform, ...(verb === 'install' ? { installed: true, skip } : { uninstalled: true }) }, null, 2));
     return 0;
   } catch (error) {
     console.error('re0-upgrade schedule: ' + error.message);
