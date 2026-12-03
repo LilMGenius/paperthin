@@ -9,7 +9,8 @@
 //        node deid.mjs rewrite <root> --needles <file> --decisions <file> [--rev <rev>]... [--json]
 //        node deid.mjs stale <root> --needles <file> --map <file> [--write] [--json]
 // Exit codes: 0 nothing left to decide; 3 a hit remains (scan, apply), history or the rewritten commits carry a needle, or an
-// old commit id is still held (stale); 2 usage, a broken input file or a refused rewrite.
+// old commit id is still held (stale); 4 only identity residue is left (history, rewrite); 2 usage, a broken input file or
+// a refused rewrite.
 import { createHash } from 'node:crypto';
 import { existsSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, renameSync, rmSync, rmdirSync, statSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
