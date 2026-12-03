@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { execFileSync, spawnSync } from 'node:child_process';
-import { mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -58,6 +58,9 @@ function repository(name, { signed = true } = {}) {
   };
   return { dir, git, commit };
 }
+// A short id as a record cites it, at least seven digits and long enough to hold a letter: one of digits alone is listed
+// as ambiguous, never rewritten, and a signed commit's id differs on every run.
+const cite = (sha) => sha.slice(0, Math.max(7, sha.search(/[a-f]/) + 1));
 const lines = (git, range) => git(['log', '--reverse', '--date=raw', '--format=%an %ae %ad %cn %ce %cd', range]).split('\n');
 const diffOf = (git, sha) => git(['diff', sha + '^', sha]);
 
@@ -273,7 +276,7 @@ test('fold lists another author, refuses another committer\'s diff and stops on 
 
 test('a rebuild signs the user\'s unsigned commit and a message citing a rebuilt commit cites its new id', () => {
   const { dir, git, commit, base, a, b, c } = threeCommits('resign');
-  const d = commit('d.txt', 'd\n', 'fix(d): add d\n\n- follows ' + a.slice(0, 9) + ' and ' + c.slice(0, 7) + ', not deadbee\n', { ad: '5000 +0900', cd: '5000 +0900', unsigned: true });
+  const d = commit('d.txt', 'd\n', 'fix(d): add d\n\n- follows ' + a.slice(0, 9) + ' and ' + cite(c) + ', not deadbee\n', { ad: '5000 +0900', cd: '5000 +0900', unsigned: true });
   assert.equal(run(['verify', '--repo', dir, '--old', c, '--new', d]).json.checks.signing, 'fail', 'an unsigned commit of the user fails as it stands');
   const before = lines(git, base + '..HEAD');
   const messages = mkdtempSync(join(scratch, 'msgs-'));
@@ -285,8 +288,9 @@ test('a rebuild signs the user\'s unsigned commit and a message citing a rebuilt
   assert.notEqual(map[d], d);
   assert.equal(git(['log', '-1', '--format=%G?', map[d]]), 'G', 'the user\'s unsigned commit comes out signed');
   assert.equal(signing, 'signed');
-  assert.equal(git(['log', '-1', '--format=%B', map[d]]), 'fix(d): add d\n\n- follows ' + a.slice(0, 9) + ' and ' + map[c].slice(0, 7) + ', not deadbee');
-  assert.deepEqual(cited, [{ commit: d, new: map[d], old: c.slice(0, 7), cites: map[c].slice(0, 7) }]);
+  const length = cite(c).length;
+  assert.equal(git(['log', '-1', '--format=%B', map[d]]), 'fix(d): add d\n\n- follows ' + a.slice(0, 9) + ' and ' + map[c].slice(0, length) + ', not deadbee');
+  assert.deepEqual(cited, [{ commit: d, new: map[d], old: cite(c), cites: map[c].slice(0, length) }]);
   assert.deepEqual(lines(git, base + '..' + tip), before);
   assert.equal(git(['diff', d, tip]), '');
   const checked = run(['verify', '--repo', dir, '--old', d, '--new', tip]);
@@ -296,28 +300,32 @@ test('a rebuild signs the user\'s unsigned commit and a message citing a rebuilt
 test('drop names each kept message that still mentions a dropped commit and rewrites it in the same rebuild', () => {
   const { dir, git, commit, base, a, b, c } = threeCommits('mentions');
   const d = commit('d.txt', 'd\n', 'fix(d): add d\n\n- builds on ' + b.slice(0, 7) + '\n', { ad: '5000 +0900', cd: '5000 +0900' });
-  const e = commit('e.txt', 'e\n', 'fix(e): add e\n\n- after feat(b): add b\n', { ad: '6000 +0900', cd: '6000 +0900' });
+  const e = commit('e.txt', 'e\n', 'fix(e): add e\n\n- reverts "feat(b): add b"\n', { ad: '6000 +0900', cd: '6000 +0900' });
+  const f = commit('f.txt', 'f\n', 'fix(f): add f\n\nfollows:\n- feat(b): add b\n', { ad: '6100 +0900', cd: '6100 +0900' });
+  const g = commit('g.txt', 'g\n', 'fix(g): add g\n\n- unlike feat(b): add bar\n', { ad: '6200 +0900', cd: '6200 +0900' });
   const out = run(['drop', '--repo', dir, '--base', base, '--drop', b]);
   assert.equal(out.status, 0, out.stderr);
   assert.deepEqual(out.json.mentions, [
     { commit: d, new: out.json.map[d], names: b, text: b.slice(0, 7) },
     { commit: e, new: out.json.map[e], names: b, text: 'feat(b): add b' },
-  ]);
+    { commit: f, new: out.json.map[f], names: b, text: 'feat(b): add b' },
+  ], 'a subject counts when quoted or on a line of its own, never inside a longer phrase');
   const messages = mkdtempSync(join(scratch, 'msgs-'));
   writeFileSync(join(messages, d + '.txt'), 'fix(d): add d\n');
   writeFileSync(join(messages, e + '.txt'), 'fix(e): add e\n');
+  writeFileSync(join(messages, f + '.txt'), 'fix(f): add f\n');
   const again = run(['drop', '--repo', dir, '--base', base, '--drop', b, '--messages', messages]);
   assert.equal(again.status, 0, again.stderr);
   const { map, new: tip, mentions } = again.json;
   assert.deepEqual(mentions, []);
-  assert.deepEqual(git(['rev-list', '--reverse', base + '..' + tip]).split('\n'), [a, map[c], map[d], map[e]]);
+  assert.deepEqual(git(['rev-list', '--reverse', base + '..' + tip]).split('\n'), [a, map[c], map[d], map[e], map[f], map[g]]);
   assert.equal(git(['log', '-1', '--format=%B', map[d]]), 'fix(d): add d');
   assert.equal(git(['log', '-1', '--format=%B', map[e]]), 'fix(e): add e');
-  assert.equal(run(['verify', '--repo', dir, '--old', e, '--new', tip, '--dropped', b]).status, 0);
+  assert.equal(run(['verify', '--repo', dir, '--old', g, '--new', tip, '--dropped', b]).status, 0);
   const twin = commit('b2.txt', 'b\n', 'feat(b): add b', { ad: '7000 +0900', cd: '7000 +0900' });
   const docs = commit('w.txt', 'w\n', 'docs', { ad: '7100 +0900', cd: '7100 +0900' });
   commit('v.txt', 'v\n', 'docs(v): add docs index', { ad: '7200 +0900', cd: '7200 +0900' });
-  assert.deepEqual(run(['drop', '--repo', dir, '--base', e, '--drop', docs]).json.mentions, [], 'a one-word subject is not a mention');
+  assert.deepEqual(run(['drop', '--repo', dir, '--base', g, '--drop', docs]).json.mentions, [], 'a one-word subject is not a mention');
   assert.deepEqual(run(['drop', '--repo', dir, '--base', base, '--drop', twin]).json.mentions, [], 'a duplicate\'s subject, which its kept twin shares, is not a mention');
   writeFileSync(join(messages, b + '.txt'), 'feat(b): add b\n');
   assert.equal(run(['drop', '--repo', dir, '--base', base, '--drop', b, '--messages', messages]).status, 2, 'a message for the dropped commit is refused');
@@ -385,7 +393,7 @@ test('refs plans every ref move a map implies, carries the commits on top, and m
   git(['update-ref', 'refs/keep/me', a]);
   git(['notes', 'add', '-m', 'reviewed', b]);
   const ledger = join(scratch, 'refs-ledger.md');
-  writeFileSync(ledger, '- landed ' + c.slice(0, 7) + '\n- unrelated cafe1234\n');
+  writeFileSync(ledger, '- landed ' + cite(c) + '\n- unrelated cafe1234\n');
   const messages = mkdtempSync(join(scratch, 'msgs-'));
   writeFileSync(join(messages, a + '.txt'), 'feat(a): add the a file\n');
   const rebuilt = run(['messages', '--repo', dir, '--base', base, '--messages', messages]);
@@ -420,7 +428,10 @@ test('refs plans every ref move a map implies, carries the commits on top, and m
   assert.equal(git(['rev-parse', joLine.split(' ')[2] + '^{commit}']), map[c], 'another tagger\'s tag is remade on the new id');
   assert.equal(stdin.length, 4, 'the checked-out branch, the user\'s tag and the kept ref stay out of the transaction');
   assert.deepEqual(plan.sign.map((entry) => [entry.tag, entry.old, entry.commit]), [['v-me', old['v-me'], map[c]]]);
-  assert.deepEqual(plan.notes, [['notes', '--ref', 'refs/notes/commits', 'copy', b, map[b]]]);
+  assert.deepEqual(plan.notes, [['notes', '--ref', 'refs/notes/commits', 'copy', b, map[b]], ['notes', '--ref', 'refs/notes/commits', 'remove', b]], 'a note moves, so none stays on the old id');
+  const signFolder = dirname(plan.sign[0].args[plan.sign[0].args.indexOf('-F') + 1]);
+  assert.deepEqual(plan.cleanup, [signFolder], 'the folder holding the sign messages is named for deletion');
+  assert.ok(existsSync(signFolder));
   assert.deepEqual(plan.push, [
     ['push', 'origin', '--force-with-lease=refs/heads/main:' + r, 'refs/heads/main:refs/heads/main'],
     ['push', 'origin', '--force-with-lease=refs/tags/light:' + b, 'refs/tags/light:refs/tags/light'],
@@ -428,16 +439,17 @@ test('refs plans every ref move a map implies, carries the commits on top, and m
   assert.deepEqual(plan.left.map((entry) => [entry.ref, entry.commit]), [['refs/heads/merged', merge]]);
   assert.match(plan.left[0].reason, /merge/);
   assert.deepEqual(plan.kept, ['refs/keep/me']);
-  assert.deepEqual(plan.cites, [{ file: ledger, line: 1, old: c.slice(0, 7), new: map[c].slice(0, 7) }]);
+  assert.deepEqual(plan.cites, [{ file: ledger, line: 1, old: cite(c), new: map[c].slice(0, cite(c).length) }]);
 
   // Run the plan the way the skill does, then verify every ref.
-  execFileSync('git', ['update-ref', '--stdin'], { cwd: dir, env, input: plan.stdin });
   git(['update-index', '-q', '--refresh']);
   git(['read-tree', '-m', '-u', plan.checkout.old, plan.checkout.new]);
-  git(['update-ref', plan.checkout.ref, plan.checkout.new, plan.checkout.old]);
+  execFileSync('git', ['update-ref', '--stdin'], { cwd: dir, env, input: plan.stdin + 'update ' + plan.checkout.ref + ' ' + plan.checkout.new + ' ' + plan.checkout.old + '\n' });
   for (const entry of plan.sign) git(entry.args, entry.env);
   for (const args of plan.notes) git(args);
+  for (const folder of plan.cleanup) rmSync(folder, { recursive: true, force: true });
   assert.equal(git(['notes', 'show', map[b]]), 'reviewed');
+  assert.equal(git(['notes', 'list']).includes(b), false, 'the old id holds no note');
   const verifyRefs = (...extra) => run(['verify', '--repo', dir, '--old', r, '--new', newMain, '--refs', '--keep', 'refs/keep/me', ...extra, '--tag', 'light:' + b, ...Object.entries(old).flatMap(([name, id]) => ['--tag', name + ':' + id])]);
   const strict = verifyRefs();
   assert.equal(strict.status, 1, 'a ref left on the old line fails until the human keeps it');
@@ -508,6 +520,105 @@ test('refs pushes a remote that is only behind, and verify --refs fails on a tag
   execFileSync('git', ['update-ref', '--stdin'], { cwd: dir, env, input: tagLine + '\n' });
   const checked = verifyRefs();
   assert.equal(checked.status, 0, checked.stdout + checked.stderr);
+});
+
+// The checkout move as step 11 runs it: index and files first, then every ref in one transaction with the branch.
+function moveRefs(git, dir, plan) {
+  git(['update-index', '-q', '--refresh']);
+  git(['read-tree', '-m', '-u', plan.checkout.old, plan.checkout.new]);
+  execFileSync('git', ['update-ref', '--stdin'], { cwd: dir, env, input: plan.stdin + 'update ' + plan.checkout.ref + ' ' + plan.checkout.new + ' ' + plan.checkout.old + '\n' });
+}
+const saveMap = (name, out) => {
+  const file = join(scratch, name + '.json');
+  writeFileSync(file, out.stdout);
+  return file;
+};
+
+test('a second mode builds on the first one\'s tip with --tip, and refs follows both maps in order', () => {
+  const { dir, git, base, a, b, c } = threeCommits('chain');
+  git(['tag', 'ta', a]);
+  git(['tag', 'tc', c]);
+  const first = run(['drop', '--repo', dir, '--base', base, '--drop', b]);
+  assert.equal(first.status, 0, first.stderr);
+  const messages = mkdtempSync(join(scratch, 'msgs-'));
+  writeFileSync(join(messages, a + '.txt'), 'feat(a): add the a file\n');
+  const second = run(['messages', '--repo', dir, '--base', base, '--tip', first.json.new, '--messages', messages]);
+  assert.equal(second.status, 0, second.stderr);
+  assert.equal(second.json.old, first.json.new);
+  assert.equal(git(['rev-parse', 'HEAD']), c, 'no ref moved between the runs');
+  const { map, new: tip } = second.json;
+  const plan = run(['refs', '--repo', dir, '--map', saveMap('chain-1', first), '--map', saveMap('chain-2', second)]);
+  assert.equal(plan.status, 0, plan.stderr);
+  assert.deepEqual(plan.json.checkout, { ref: 'refs/heads/main', old: c, new: tip });
+  assert.deepEqual(plan.json.stdin.split('\n').filter(Boolean).sort(), ['update refs/tags/ta ' + map[a] + ' ' + a, 'update refs/tags/tc ' + tip + ' ' + c]);
+  moveRefs(git, dir, plan.json);
+  const checked = run(['verify', '--repo', dir, '--old', c, '--new', tip, '--dropped', b, '--refs', '--tag', 'ta:' + a, '--tag', 'tc:' + c]);
+  assert.equal(checked.status, 0, checked.stdout + checked.stderr);
+  assert.equal(run(['messages', '--repo', dir, '--base', a, '--tip', base, '--messages', messages]).status, 2, 'a --tip that --base does not reach is refused');
+});
+
+test('a detached HEAD is refused without --tip, and refs names one left on the old line', () => {
+  const { dir, git, base, a, c } = threeCommits('detached');
+  git(['checkout', '-q', '--detach']);
+  const messages = mkdtempSync(join(scratch, 'msgs-'));
+  writeFileSync(join(messages, a + '.txt'), 'feat(a): add the a file\n');
+  const out = run(['messages', '--repo', dir, '--base', base, '--messages', messages]);
+  assert.equal(out.status, 2);
+  assert.match(out.stderr, /HEAD is detached/);
+  const named = run(['messages', '--repo', dir, '--base', base, '--tip', 'main', '--messages', messages]);
+  assert.equal(named.status, 0, named.stderr);
+  const plan = run(['refs', '--repo', dir, '--map', saveMap('detached-map', named)]).json;
+  assert.equal(plan.checkout, null);
+  assert.deepEqual(plan.stdin, 'update refs/heads/main ' + named.json.new + ' ' + c + '\n');
+  assert.deepEqual(plan.left.map((entry) => [entry.ref, entry.commit]), [['HEAD', c]]);
+});
+
+test('verify --refs fails while a note stays on an old id that has a new one', () => {
+  const { dir, git, base, a, c } = threeCommits('notes');
+  git(['notes', 'add', '-m', 'reviewed', a]);
+  const messages = mkdtempSync(join(scratch, 'msgs-'));
+  writeFileSync(join(messages, a + '.txt'), 'feat(a): add the a file\n');
+  const rebuilt = run(['messages', '--repo', dir, '--base', base, '--messages', messages]);
+  const mapFile = saveMap('notes-map', rebuilt);
+  const kept = run(['refs', '--repo', dir, '--map', mapFile, '--keep', 'refs/notes/commits']).json;
+  assert.deepEqual([kept.notes, kept.kept], [[], ['refs/notes/commits']], 'a kept notes ref is planned like any kept ref');
+  const plan = run(['refs', '--repo', dir, '--map', mapFile]).json;
+  moveRefs(git, dir, plan);
+  const [copy, remove] = plan.notes;
+  git(copy);
+  const verifyRefs = () => run(['verify', '--repo', dir, '--old', c, '--new', rebuilt.json.new, '--refs']);
+  const stale = verifyRefs();
+  assert.equal(stale.status, 1, 'a note copied but not removed still sits on the old id');
+  assert.match(stale.json.failures.join('\n'), new RegExp('^notes: refs/notes/commits still holds a note on ' + a, 'm'));
+  git(remove);
+  const checked = verifyRefs();
+  assert.equal(checked.status, 0, checked.stdout + checked.stderr);
+});
+
+test('a citation is an id its commit\'s own id starts with, and a digit-only one is listed, never rewritten', () => {
+  const { dir, git, commit, base, a, c } = threeCommits('cites');
+  // A commit whose id opens with seven digits, which a number in prose can equal.
+  let digits = '';
+  for (let stamp = 4300; !/^\d{7}/.test(digits) && stamp < 9000; stamp += 1) digits = git(['commit-tree', c + '^{tree}', '-p', c, '-m', 'fix(n): note n'], { GIT_AUTHOR_DATE: '@' + stamp + ' +0000', GIT_COMMITTER_DATE: '@' + stamp + ' +0000' });
+  assert.match(digits, /^\d{7}/);
+  git(['update-ref', 'refs/heads/main', digits]);
+  git(['branch', 'cafe1234', a]);
+  const d = commit('d.txt', 'd\n', 'fix(d): add d\n\n- after ' + digits.slice(0, 7) + ' and cafe1234\n', { ad: '9000 +0900', cd: '9000 +0900' });
+  const messages = mkdtempSync(join(scratch, 'msgs-'));
+  writeFileSync(join(messages, a + '.txt'), 'feat(a): add the a file\n');
+  const out = run(['messages', '--repo', dir, '--base', base, '--messages', messages]);
+  assert.equal(out.status, 0, out.stderr);
+  const { map, cited, ambiguous } = out.json;
+  assert.notEqual(map[digits], digits);
+  assert.equal(git(['log', '-1', '--format=%B', map[d]]), 'fix(d): add d\n\n- after ' + digits.slice(0, 7) + ' and cafe1234', 'neither the number nor the ref name is rewritten');
+  assert.deepEqual(cited, []);
+  assert.deepEqual(ambiguous, [{ commit: d, new: map[d], old: digits.slice(0, 7), cites: map[digits].slice(0, 7) }]);
+  const ledger = join(scratch, 'cites-ledger.md');
+  writeFileSync(ledger, '- after ' + digits.slice(0, 7) + ', cafe1234 and ' + cite(c) + '\n');
+  const plan = run(['refs', '--repo', dir, '--map', saveMap('cites-map', out), '--cites', ledger]);
+  assert.equal(plan.status, 0, plan.stderr);
+  assert.deepEqual(plan.json.cites, [{ file: ledger, line: 1, old: cite(c), new: map[c].slice(0, cite(c).length) }]);
+  assert.deepEqual(plan.json.ambiguous, [{ file: ledger, line: 1, old: digits.slice(0, 7), new: map[digits].slice(0, 7) }]);
 });
 
 test('usage errors exit 2 and help exits 0 through the junction', () => {
