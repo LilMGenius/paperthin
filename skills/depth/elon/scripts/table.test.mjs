@@ -141,7 +141,23 @@ test('an automation names the rung of the form ladder it takes', () => {
   assert.equal(cli(table('| release notes | the release | the owner, by name | yes | users read changes | none | high | automate | a table: the sentence was missed in two releases |')).status, 0);
   const run = cli(table('| release notes | the release | the owner, by name | yes | users read changes | none | high | simplify + automate | one pass, done by machine |'), '--json');
   assert.equal(run.status, 1);
-  assert.match(run.json().problems[0].message, /sentence, table, script or tool/);
+  assert.match(run.json().problems[0].message, /existing, sentence, table, check, script, skill or plugin/);
+});
+
+test('every rung of the ladder counts as named, from what the work already has to a plugin', () => {
+  const reasons = [
+    'existing: the shell tool passes the string as it is once nothing wraps it',
+    'a setting the host already has turns it on',
+    'the formatter already takes a --fix flag that covers it',
+    'a check fails the commit; the sentence was missed in two releases',
+    'a hook blocks the push; the table took longer by hand than the cycle allows',
+    'a skill: the script met cases only judgment settles',
+    'a plugin ships the skill with its hook; the skill alone could not run the hook',
+  ];
+  for (const reason of reasons) {
+    const run = cli(table('| release notes | the release | the owner, by name | yes | users read changes | none | high | automate | ' + reason + ' |'), '--json');
+    assert.equal(run.status, 0, reason + '\n' + run.stdout);
+  }
 });
 
 test('an escaped pipe stays inside its cell', () => {
