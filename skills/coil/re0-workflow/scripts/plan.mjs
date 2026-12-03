@@ -6,8 +6,11 @@
 // output, skippable, cost_owner, writes, lane, vcs?, destructive?, members?, user_members?, judgment_only?, added?, reason?, handoff?, bring_back?}],
 // and stop. A no-match or a cycle is reported to the human and never checked here. A report adds approval, stop_reached, outcome and result per step, status and reason per requirement.
 // A checked run adds record: [{skill} | {write} | {commit}], each skill call, file write and commit in the order the run's own artifacts show them.
+// A run in a repository adds base, the commit HEAD named before its first step; the check then reads the commits after it with git
+// from the working directory, so they are compared with the version history rather than taken from the report.
 // Usage: <plan json> | node plan.mjs [-] [--report | --record] [--json]
-// Exit codes: 0 every invariant holds; 1 one or more broken, each named; 2 usage error or invalid JSON.
+// Exit codes: 0 every invariant holds; 1 one or more broken, each named; 2 usage error, invalid JSON, or a base git cannot read.
+import { spawnSync } from 'node:child_process';
 import { readFileSync, realpathSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { parseArgs } from 'node:util';
@@ -63,7 +66,17 @@ const RULES = [
   ['not-run', 'a step the session did not run (skipped, waiting, or a handoff the human acts on) whose skill the record shows it called (--record)'],
   ['unplanned', 'a call no step accounts for, nor a member of the step whose call came before it (--record)'],
   ['write', 'a file written while no step that writes was running (--record)'],
-  ['commit', 'a commit made while no step that commits (vcs) was running, or a step that commits with none (--record)'],
+  ['commit', 'a commit made while no step that commits (vcs) was running, or a step that commits with none (--record); with a base and no record, commits after it with no step that commits run, or a step that commits run with none (--report)'],
+  ['history', 'a commit the version history holds after the base that the record lacks, one the record holds that the history does not, or the two in another order (--record with a base)'],
+];
+// What --record leaves to the reader, since the window it reads the record through cannot decide it.
+const LEFT = [
+  'each write and commit is credited to the step whose call came last before it, together with the call-less steps listed after that step, so a session step\'s place among them is not checked',
+  'a write after the closing sip is credited to that sip, whose cleanup edits files too',
+  'a step marked as writing that wrote nothing passes, since writes: true means it may write',
+  'the paths written are not compared with the files the report names',
+  'which calls are the session\'s own, and so belong in the record, is the reader\'s sorting',
+  'with a base, every commit after it counts as the run\'s, another author\'s in a shared working tree included',
 ];
 const EVENTS = ['skill', 'write', 'commit'];
 
@@ -313,10 +326,14 @@ export function checkPlan(plan) {
   return problems;
 }
 
-export function checkReport(plan) {
+// A base is a revision git reads, never an option it would parse.
+const revision = (base) => filled(base) && !base.trim().startsWith('-');
+
+export function checkReport(plan, history) {
   const problems = checkPlan(plan);
   if (!isObject(plan) || !Array.isArray(plan.steps) || !Array.isArray(plan.requirements) || (plan.reject !== undefined && plan.reject !== null)) return problems;
   const add = (rule, where, message) => problems.push({ rule, where, message });
+  if (plan.base !== undefined && !revision(plan.base)) add('shape', 'base', 'base must name the commit HEAD named before the run\'s first step, as a revision and never an option');
   const steps = plan.steps.filter(isObject);
   const byId = new Map(steps.map((s) => [s.id, s]));
   const stopped = new Set(['waiting', 'handed-off', 'failed']);
@@ -365,14 +382,30 @@ export function checkReport(plan) {
     const unserved = plan.requirements.filter((r) => isObject(r) && !['served', 'skipped'].includes(r.status)).map((r) => r.id);
     if (open.length || unserved.length) add('stop-reached', 'stop_reached', 'the stop condition is claimed reached while ' + [...open, ...unserved].join(', ') + ' is still open');
   }
+  // With a base and no record, the history's commits are held against the steps that commit, though not their order.
+  if (Array.isArray(history)) {
+    const committing = steps.filter((s) => s.vcs === true && ['ran', 'returned'].includes(s.outcome));
+    if (history.length && !committing.length) add('commit', 'base', 'the version history holds ' + history.length + ' commit(s) after the base, but no step that commits ran');
+    if (!history.length) for (const s of committing) add('commit', s.id, 'is reported ' + s.outcome + ' and commits, but the version history holds no commit after the base');
+  }
   return problems;
 }
+
+// What a holds that b does not, each element counted as often as it occurs.
+const minus = (a, b) => {
+  const left = [...b];
+  return a.filter((x) => {
+    const i = left.indexOf(x);
+    if (i >= 0) left.splice(i, 1);
+    return i < 0;
+  });
+};
 
 // The record holds the session's calls: a skill step that ran or failed made one, and a handoff is the human's act, never in it.
 const called = (s) => s.lane === 'model' && ['ran', 'failed'].includes(s.outcome);
 const label = (s) => s.id + ' (' + s.target + ')';
 
-export function checkRun(plan) {
+export function checkRun(plan, history) {
   const problems = checkReport(plan);
   if (!isObject(plan) || !Array.isArray(plan.steps) || !Array.isArray(plan.requirements) || (plan.reject !== undefined && plan.reject !== null)) return problems;
   const add = (rule, where, message) => problems.push({ rule, where, message });
@@ -464,7 +497,23 @@ export function checkRun(plan) {
   for (const s of steps.filter((t) => t.vcs === true && ['ran', 'returned'].includes(t.outcome))) {
     if (!record.some((e, i) => filled(e.commit) && running(i).includes(s))) add('commit', s.id, 'is reported ' + s.outcome + ' and commits, but the record shows no commit while it ran');
   }
+  // With a base, the record's commits are the version history's after it, read by git rather than typed: the record only places them.
+  if (Array.isArray(history)) {
+    const typed = record.filter((e) => filled(e.commit)).map((e) => e.commit);
+    const lacks = minus(history, typed);
+    const extra = minus(typed, history);
+    for (const c of lacks) add('history', 'record', 'the version history holds the commit ' + JSON.stringify(c) + ' after the base, but the record lacks it');
+    for (const c of extra) add('history', 'record', 'the record holds the commit ' + JSON.stringify(c) + ', which the version history after the base does not');
+    if (!lacks.length && !extra.length && typed.some((c, i) => c !== history[i])) add('history', 'record', 'the record holds the commits in another order than the version history, which runs ' + history.map((c) => JSON.stringify(c)).join(', '));
+  }
   return problems;
+}
+
+// The subjects of the commits after base up to HEAD, oldest first, read with git from the working directory.
+export function readHistory(base) {
+  const run = spawnSync('git', ['log', '--reverse', '--format=%s', base + '..HEAD'], { encoding: 'utf8' });
+  if (run.error || run.status !== 0) throw new InputError('cannot read the version history after base ' + base + ': ' + (run.error ? run.error.message : run.stderr.trim()));
+  return run.stdout.split(/\r?\n/).filter((line) => line !== '');
 }
 
 // A shell that pipes text as UTF-8 may lead it with a byte-order mark, which JSON.parse rejects; the plan is the text after it.
@@ -476,12 +525,13 @@ export function parse(raw) {
   }
 }
 
-export function format(problems, plan, mode = 'plan') {
-  if (!problems.length) return mode + ' holds: ' + plan.steps.length + ' step(s), ' + plan.requirements.length + ' requirement(s)' + (mode === 'record' ? ', ' + plan.record.length + ' event(s)' : '');
-  return [...problems.map((p) => p.rule + ' ' + p.where + ': ' + p.message), 'FAIL: ' + problems.length + ' problem(s)'].join('\n');
+export function format(problems, plan, mode = 'plan', history) {
+  const read = Array.isArray(history) ? 'read ' + history.length + ' commit(s) from the version history after the base' : '';
+  if (!problems.length) return mode + ' holds: ' + plan.steps.length + ' step(s), ' + plan.requirements.length + ' requirement(s)' + (mode === 'record' ? ', ' + plan.record.length + ' event(s)' : '') + (read ? ', ' + read : '');
+  return [...problems.map((p) => p.rule + ' ' + p.where + ': ' + p.message), ...(read ? [read] : []), 'FAIL: ' + problems.length + ' problem(s)'].join('\n');
 }
 
-export function main(argv, stdin, interactive = false) {
+export function main(argv, stdin, interactive = false, log = readHistory) {
   let values;
   let positionals;
   try {
@@ -494,7 +544,7 @@ export function main(argv, stdin, interactive = false) {
     throw error;
   }
   if (values.help) {
-    console.log(USAGE + '\n\nRules (rule: what it fails):\n' + RULES.map(([rule, text]) => '  ' + rule + ': ' + text).join('\n'));
+    console.log(USAGE + '\n\nRules (rule: what it fails):\n' + RULES.map(([rule, text]) => '  ' + rule + ': ' + text).join('\n') + '\n\nLeft to judgment (--record decides none of these):\n' + LEFT.map((text) => '  ' + text).join('\n'));
     return 0;
   }
   if (positionals.length > 1 || (positionals.length === 1 && positionals[0] !== '-')) {
@@ -506,11 +556,16 @@ export function main(argv, stdin, interactive = false) {
     console.error('plan: no plan on stdin; pipe the plan JSON in\n' + USAGE);
     return 2;
   }
+  // A record is read against the report it is the run of, so --record checks the report too.
+  const mode = values.record ? 'record' : values.report ? 'report' : 'plan';
   let plan;
+  let history;
   try {
     const raw = stdin();
     if (!raw.trim()) throw new InputError('no plan on stdin; pipe the plan JSON in');
     plan = parse(raw);
+    // A report with a base has its commits read from the version history; one git cannot read is no check, never a pass.
+    if (mode !== 'plan' && isObject(plan) && revision(plan.base)) history = log(plan.base);
   } catch (error) {
     if (error instanceof InputError) {
       console.error('plan: ' + error.message + '\n' + USAGE);
@@ -518,10 +573,8 @@ export function main(argv, stdin, interactive = false) {
     }
     throw error;
   }
-  // A record is read against the report it is the run of, so --record checks the report too.
-  const mode = values.record ? 'record' : values.report ? 'report' : 'plan';
-  const problems = { plan: checkPlan, report: checkReport, record: checkRun }[mode](plan);
-  console.log(values.json ? JSON.stringify({ ok: !problems.length, problems }) : format(problems, plan, mode));
+  const problems = { plan: checkPlan, report: checkReport, record: checkRun }[mode](plan, history);
+  console.log(values.json ? JSON.stringify({ ok: !problems.length, problems }) : format(problems, plan, mode, history));
   return problems.length ? 1 : 0;
 }
 

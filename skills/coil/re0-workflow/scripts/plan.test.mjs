@@ -15,8 +15,9 @@ test.after(() => rmSync(linkRoot, { recursive: true, force: true }));
 
 const script = join(link, 'scripts', 'plan.mjs');
 function cli(plan, ...flags) {
-  const run = spawnSync(process.execPath, [script, '--json', ...flags], { input: typeof plan === 'string' ? plan : JSON.stringify(plan), encoding: 'utf8' });
-  return { status: run.status, rules: run.status === 2 ? [] : JSON.parse(run.stdout).problems.map((p) => p.rule), stdout: run.stdout };
+  const cwd = flags[0] && typeof flags[0] === 'object' ? flags.shift().cwd : undefined;
+  const run = spawnSync(process.execPath, [script, '--json', ...flags], { input: typeof plan === 'string' ? plan : JSON.stringify(plan), encoding: 'utf8', cwd });
+  return { status: run.status, rules: run.status === 2 ? [] : JSON.parse(run.stdout).problems.map((p) => p.rule), stdout: run.stdout, stderr: run.stderr };
 }
 
 // The closing sip writes, since its cleanup pass edits the changed docs.
@@ -249,7 +250,16 @@ test('examples: the plan and the report in SKILL.md pass their checks as written
   const blocks = [...readFileSync(join(link, 'SKILL.md'), 'utf8').matchAll(/```json\n([\s\S]*?)```/g)].map((m) => m[1]);
   assert.equal(blocks.length, 2);
   assert.equal(cli(blocks[0]).status, 0);
-  assert.equal(cli(blocks[1], '--report').status, 0);
+  // The report's example carries the record step 12 adds, so it passes the record check that takes --report's place.
+  const example = cli(blocks[1], '--record');
+  assert.equal(example.status, 0, example.stdout);
+});
+
+test('help: --help lists what the record check leaves to judgment beside the rules it decides', () => {
+  const help = spawnSync(process.execPath, [script, '--help'], { encoding: 'utf8' });
+  assert.equal(help.status, 0);
+  assert.match(help.stdout, /Left to judgment/);
+  for (const limit of [/step whose call came last/, /after the closing sip/, /wrote nothing/, /paths/, /session step/]) assert.match(help.stdout, limit);
 });
 
 test('shape: a plan without its understood-as line fails', () => {
@@ -478,6 +488,58 @@ test('record: a missing or malformed record fails as shape, and the report it is
   assert.deepEqual(recorded((p) => { delete p.record; }).rules, ['shape']);
   assert.deepEqual(recorded(() => {}, [{ skill: 'skill-a', write: 'docs/setup.md' }]).rules, ['shape']);
   assert.deepEqual(recorded((p) => { p.stop_reached = true; }).rules, ['stop-reached']);
+});
+
+// A repository whose history after its base commit holds the given subjects, oldest first, the way a run leaves it.
+const repos = [];
+test.after(() => repos.forEach((cwd) => rmSync(cwd, { recursive: true, force: true })));
+function repo(...subjects) {
+  const cwd = mkdtempSync(join(tmpdir(), 'workflow-plan-repo-'));
+  repos.push(cwd);
+  const git = (...args) => {
+    const run = spawnSync('git', ['-c', 'user.name=tester', '-c', 'user.email=tester@example.com', '-c', 'commit.gpgsign=false', ...args], { cwd, encoding: 'utf8' });
+    assert.equal(run.status, 0, run.stderr);
+    return run.stdout.trim();
+  };
+  git('init', '-q');
+  git('commit', '-q', '--allow-empty', '--no-verify', '-m', 'chore: start');
+  const base = git('rev-parse', 'HEAD');
+  for (const subject of subjects) git('commit', '-q', '--allow-empty', '--no-verify', '-m', subject);
+  return { cwd, base };
+}
+const commits = (p) => { p.steps.splice(2, 0, step('s5', 'commit the change', ['s2'], ['r1'], { type: 'session-step', lane: 'none', vcs: true, outcome: 'ran', result: 'committed' })); at(p, 's3').predecessors = ['s5']; };
+const subject = 'fix(docs): rewrite the setup section';
+const withCommits = (...subjects) => [...faithful().slice(0, 3), ...subjects.map((s) => ({ commit: s })), ...faithful().slice(3)];
+function fromHistory(edit, record, { cwd, base }, mode = '--record') {
+  const plan = report();
+  plan.base = base;
+  if (record) plan.record = record;
+  edit(plan);
+  return cli(plan, { cwd }, mode);
+}
+
+test('history: with a base, the record check reads the commits from the version history and the record must hold the same ones in order', () => {
+  assert.equal(fromHistory(commits, withCommits(subject), repo(subject)).status, 0);
+  assert.deepEqual(fromHistory(commits, withCommits(subject), repo(subject, 'chore: another')).rules, ['history']);
+  assert.deepEqual(fromHistory(commits, withCommits(subject), repo()).rules, ['history']);
+  const swapped = fromHistory(commits, withCommits('chore: b', 'chore: a'), repo('chore: a', 'chore: b'));
+  assert.deepEqual(swapped.rules, ['history']);
+  assert.match(swapped.stdout, /order/);
+});
+
+test('history: with a base and no record, the report check still checks its commits against the steps that commit', () => {
+  assert.equal(fromHistory(commits, null, repo(subject), '--report').status, 0);
+  assert.deepEqual(fromHistory(commits, null, repo(), '--report').rules, ['commit']);
+  assert.deepEqual(fromHistory(() => {}, null, repo(subject), '--report').rules, ['commit']);
+  assert.equal(fromHistory(() => {}, null, repo(), '--report').status, 0);
+});
+
+test('history: a base the version history cannot resolve exits 2 and says so, never passing unread', () => {
+  const unknown = fromHistory(commits, withCommits(subject), { ...repo(subject), base: 'f'.repeat(40) });
+  assert.equal(unknown.status, 2);
+  assert.match(unknown.stderr, /version history/);
+  assert.equal(fromHistory(commits, withCommits(subject), { ...repo(subject), base: '--all' }).status, 1);
+  assert.deepEqual(fromHistory(commits, withCommits(subject), { ...repo(subject), base: '--all' }).rules, ['shape']);
 });
 
 test('report: a plan whose only run step commits passes the plan check and needs approval to run', () => {
