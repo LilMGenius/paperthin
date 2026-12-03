@@ -83,7 +83,7 @@ Wähle **einen Weg pro Agent**; wer zwei installiert, lädt jeden Skill doppelt.
 | 🔬 **[factchk](../../skills/depth/factchk/SKILL.md)** | Gleicht Behauptungen in beide Richtungen mit echten Quellen ab: Das Absurde kann stimmen, das Offensichtliche falsch sein | Modell | |
 | 🧪 **[mandela](../../skills/depth/mandela/SKILL.md)** | Prüft, ob ein Test oder eine Kennzahl sich selbst benotet oder ob eine echte äußere Wahrheit über das Ergebnis entscheidet | Modell | ✔ |
 | 🎭 **[demock](../../skills/depth/demock/SKILL.md)** | Findet im laufenden Code Attrappen und stille Ausweichwege, die eine Erfolgsmeldung zur Lüge machen, und schlägt die echte Lösung vor | Modell | |
-| 🥸 **[deid](../../skills/depth/deid/SKILL.md)** | Findet die Daten einer Person oder Firma in geteilten Dateien, ersetzt sie durch die Rolle, die sie spielen, und listet die alten Commits auf, die sie noch enthalten | Modell | |
+| 🥸 **[deid](../../skills/depth/deid/SKILL.md)** | Findet die Daten einer Person oder Firma in geteilten Dateien, ersetzt sie durch die Rolle, die sie spielen, listet die alten Commits auf, die sie noch enthalten, und schreibt sie neu, sobald der Eigentümer des Repositorys zustimmt | Modell | |
 | 🧾 **[re0-git](../../skills/depth/re0-git/SKILL.md)** | Schreibt die Nachricht eines fertigen Commits neu und behält Datum und Platz, sodass jeder allein anhand der Historie übernehmen kann | Nutzer | |
 | 🚀 **[re0-release](../../skills/depth/re0-release/SKILL.md)** | Arbeitet die Release-Checkliste ab, setzt nach deiner Bestätigung das Tag und veröffentlicht | Nutzer | |
 | 🤝 **[re0-merge](../../skills/depth/re0-merge/SKILL.md)** | Prüft und übernimmt den Beitrag einer anderen Person, wahrt ihre Urheberschaft und erklärt jede Änderung daran | Nutzer | |

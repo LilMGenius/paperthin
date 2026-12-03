@@ -35,19 +35,23 @@ const linkRoot = temp('deid-link-');
 const link = join(linkRoot, 'deid');
 symlinkSync(skill, link, process.platform === 'win32' ? 'junction' : 'dir');
 
-// Git never looks above the temp folder, so a fixture outside git stays outside git wherever the temp folder sits.
-const env = { ...process.env, GIT_CEILING_DIRECTORIES: tmpdir() };
+// Git never looks above the temp folder, so a fixture outside git stays outside git wherever the temp folder sits, and the
+// machine's own config (an email, a signing key, line-ending conversion) is shut out, so only a fixture's config counts.
+const globalConfig = join(temp('deid-config-'), 'gitconfig');
+writeFileSync(globalConfig, '');
+const env = { ...process.env, GIT_CEILING_DIRECTORIES: tmpdir(), GIT_CONFIG_GLOBAL: globalConfig, GIT_CONFIG_NOSYSTEM: '1' };
 
 function cli(...args) {
   const run = spawnSync(process.execPath, [join(link, 'scripts', 'deid.mjs'), ...args], { encoding: 'utf8', env });
   return { status: run.status, out: run.stdout + run.stderr, json: () => JSON.parse(run.stdout) };
 }
 
-function git(cwd, ...args) {
-  const run = spawnSync('git', ['-c', 'commit.gpgsign=false', '-c', 'tag.gpgsign=false', '-c', 'core.hooksPath=.no-hooks', '-c', 'init.defaultBranch=main', '-c', 'core.editor=true', '-c', 'user.name=Tester', '-c', 'user.email=tester@example.com', ...args], { cwd, encoding: 'utf8', env });
+function gitAs(cwd, extra, ...args) {
+  const run = spawnSync('git', ['-c', 'commit.gpgsign=false', '-c', 'tag.gpgsign=false', '-c', 'core.hooksPath=.no-hooks', '-c', 'init.defaultBranch=main', '-c', 'core.editor=true', '-c', 'user.name=Tester', '-c', 'user.email=tester@example.com', ...args], { cwd, encoding: 'utf8', env: { ...env, ...extra } });
   assert.equal(run.status, 0, run.stderr);
   return run.stdout.trim();
 }
+const git = (cwd, ...args) => gitAs(cwd, {}, ...args);
 
 test.after(() => {
   for (const dir of temps) rmSync(dir, { recursive: true, force: true });
@@ -114,6 +118,13 @@ test('a keep decision scoped to a path leaves that copy, and scan with the decis
   assert.equal(readFileSync(join(root, 'README.md'), 'utf8'), 'Built by Jane Roe.\n');
   assert.equal(readFileSync(join(root, 'src/a.js'), 'utf8'), "// the operator's quote\n");
   assert.equal(cli('scan', root, '--needles', needles, '--decisions', decisions, '--no-git').status, 0);
+});
+
+test('a UTF-8 byte-order mark survives a rewrite', () => {
+  const root = tree({ 'a.csv': Buffer.concat([Buffer.from([0xef, 0xbb, 0xbf]), Buffer.from('name\nJane Roe\n')]) });
+  const needles = records('n.json', [{ label: 'person.name', value: 'Jane Roe' }]);
+  assert.equal(cli('apply', root, '--needles', needles, '--decisions', records('d.json', [{ needle: 'person.name', replace: 'the operator' }]), '--no-git').status, 0);
+  assert.deepEqual(readFileSync(join(root, 'a.csv')), Buffer.concat([Buffer.from([0xef, 0xbb, 0xbf]), Buffer.from('name\nthe operator\n')]));
 });
 
 test('a hit with no decision is left in place and apply exits 3', () => {
@@ -245,8 +256,8 @@ test('history reports the commit that introduced each needle and the messages th
   assert.equal(git(root, 'status', '--porcelain'), '');
   const text = cli('history', root, '--needles', needles);
   assert.doesNotMatch(text.out, /Jane/);
-  assert.match(text.out, /reword only the listed commits' messages.*\/re0-git.*interactive rebase/);
-  assert.match(text.out, /force push/);
+  assert.match(text.out, /repository's owner.*approval.*deid\.mjs rewrite.*moves no ref.*\/re0-git/);
+  assert.match(text.out, /clones, forks and the host/);
 });
 
 // A history that reads clean at the tip and in every added line still hands each of these to whoever clones it.
@@ -357,6 +368,254 @@ test('history over a clean repository exits 0', () => {
   git(root, 'add', '.');
   git(root, 'commit', '-q', '-m', 'chore: start');
   assert.equal(cli('history', root, '--needles', records('n.json', [{ label: 'person.name', value: 'Jane Roe' }])).status, 0);
+});
+
+// A branchy history with a merge, a side branch and both kinds of tag, where a client's data entered one commit and was
+// carried by its descendants. Every commit has its own author and raw dates, one an author name git would trim, so a
+// rewrite that restamps or tidies an identity shows.
+const CLIENT = [
+  { label: 'person.name', value: 'Jane Roe' },
+  { label: 'person.slug', value: 'jane-roe' },
+  { label: 'person.email', value: 'jane.roe@corp-mail.net', ci: true },
+];
+const CLIENT_DECISIONS = [
+  { needle: 'person.slug', replace: 'client-a' },
+  { needle: 'person.name', replace: 'the client' },
+  { needle: 'person.email', replace: 'client@example.com' },
+];
+
+function leaked() {
+  const root = tree({ 'a.txt': 'start\n' });
+  git(root, 'init', '-q');
+  const at = {};
+  let n = 0;
+  const commit = (name, message, author = ['Ann Lee Jr.', 'ann@example.com']) => {
+    n++;
+    gitAs(root, { GIT_AUTHOR_NAME: author[0], GIT_AUTHOR_EMAIL: author[1], GIT_AUTHOR_DATE: '@' + (1000 * n) + ' +0930', GIT_COMMITTER_DATE: '@' + (1000 * n + 7) + ' -0130' }, 'commit', '-q', '-a', '-m', message);
+    at[name] = git(root, 'rev-parse', 'HEAD');
+  };
+  git(root, 'add', '.');
+  commit('start', 'chore: start');
+  mkdirSync(join(root, 'clients', 'jane-roe'), { recursive: true });
+  writeFileSync(join(root, 'clients', 'jane-roe', 'notes.md'), 'Jane Roe called\n');
+  mkdirSync(join(root, 'docs'));
+  writeFileSync(join(root, 'docs', 'b.md'), 'Mail JANE.ROE@corp-mail.net\n');
+  git(root, 'add', '.');
+  commit('entered', 'feat: notes for Jane Roe');
+  git(root, 'tag', 'light');
+  git(root, 'checkout', '-q', '-b', 'side');
+  writeFileSync(join(root, 'docs', 'b.md'), 'Mail JANE.ROE@corp-mail.net\nmore\n');
+  commit('side', 'docs: more', ['Bob', 'bob@example.com']);
+  git(root, 'checkout', '-q', 'main');
+  writeFileSync(join(root, 'a.txt'), 'start\nmain\n');
+  git(root, 'add', '.');
+  commit('main', 'chore: main');
+  git(root, 'merge', '-q', '--no-ff', '--no-commit', 'side');
+  commit('merge', 'chore: merge side');
+  git(root, 'tag', '-a', 'v1', '-m', 'release');
+  git(root, 'symbolic-ref', 'refs/remotes/origin/HEAD', 'refs/heads/main');
+  return { root, at };
+}
+
+const identities = (root, rev) => git(root, 'log', '--date=raw', '--format=%an|%ae|%ad|%cn|%ce|%cd|%P', rev).split('\n').map((line) => line.split('|').slice(0, 6).join('|'));
+
+test('rewrite applies the decision file to every past file, path and message, keeps every identity and date, and moves no ref', () => {
+  const { root, at } = leaked();
+  const needles = records('n.json', CLIENT);
+  const decisions = records('d.json', CLIENT_DECISIONS);
+  const refsBefore = git(root, 'for-each-ref', '--format=%(refname) %(objectname)');
+  const run = cli('rewrite', root, '--needles', needles, '--decisions', decisions, '--json');
+  assert.equal(run.status, 0, run.out);
+  assert.doesNotMatch(run.out, /Jane|JANE|jane|corp-mail/);
+  const result = run.json();
+  const { map } = result;
+  assert.equal(git(root, 'for-each-ref', '--format=%(refname) %(objectname)'), refsBefore, 'no ref moved');
+  assert.equal(git(root, 'status', '--porcelain'), '');
+  assert.equal(map[at.start], at.start, 'a commit the needles never reached keeps its id');
+  for (const name of ['entered', 'side', 'main', 'merge']) assert.notEqual(map[at[name]], at[name], name + ' carries the needle or descends from it, so it gets a new id');
+  assert.deepEqual(identities(root, map[at.merge]), identities(root, at.merge), 'authors, committers and raw dates are kept byte for byte');
+  assert.deepEqual(git(root, 'rev-list', '--parents', '-1', map[at.merge]).split(' ').slice(1), [map[at.main], map[at.side]], 'the merge keeps its two parents, rewritten');
+  assert.deepEqual(git(root, 'ls-tree', '-r', '--name-only', map[at.merge]).split('\n'), ['a.txt', 'clients/client-a/notes.md', 'docs/b.md']);
+  assert.equal(git(root, 'show', map[at.merge] + ':clients/client-a/notes.md'), 'the client called');
+  assert.equal(git(root, 'show', map[at.side] + ':docs/b.md'), 'Mail client@example.com\nmore');
+  assert.equal(git(root, 'log', '-1', '--format=%B', map[at.entered]), 'feat: notes for the client');
+  assert.equal(git(root, 'cat-file', '-t', map[at.merge]), 'commit');
+  assert.deepEqual(result.refs.map((r) => r.ref + ' ' + r.kind + ' ' + (r.new === map[r.old])).sort(), ['refs/heads/main ref true', 'refs/heads/side ref true', 'refs/tags/light ref true', 'refs/tags/v1 annotated tag true']);
+  assert.equal(result.check.needles.length, 0);
+  assert.equal(cli('history', root, '--needles', needles, '--rev', map[at.merge]).status, 0, 'the rewritten line carries no needle');
+  const again = cli('rewrite', root, '--needles', needles, '--decisions', decisions, '--json').json();
+  assert.deepEqual(again.map, map, 'a rerun writes the same commits');
+  const text = cli('rewrite', root, '--needles', needles, '--decisions', decisions);
+  assert.match(text.out, /rewrote 4 of 5 commit\(s\)/);
+  assert.match(text.out, /refs\/heads\/main [0-9a-f]{12} -> [0-9a-f]{12}/);
+  assert.match(text.out, /no ref was moved/);
+});
+
+test('rewrite leaves what no decision or encoding lets it change, names refs whose name or tag message still spells a needle, and exits 3', () => {
+  const { root, at } = planted();
+  const needles = records('n.json', OWNER);
+  const decisions = records('d.json', [
+    { needle: 'person.slug', replace: 'client-a' },
+    { needle: 'person.name', replace: 'the client' },
+    { needle: 'person.email', replace: 'client@example.com' },
+    { needle: 'person.legacy', replace: 'the operator' },
+  ]);
+  const run = cli('rewrite', root, '--needles', needles, '--decisions', decisions, '--json');
+  assert.equal(run.status, 3, run.out);
+  const result = run.json();
+  const left = Object.fromEntries(result.check.needles.map((e) => [e.label, e]));
+  assert.deepEqual(left['person.email'].identities, [result.map[at.identity]], 'an identity is kept as it was');
+  assert.deepEqual(left['person.legacy'].content.map((c) => c.path), ['legacy.txt'], 'a file that is not UTF-8 text is never rewritten');
+  assert.equal(git(root, 'show', result.map[at.content] + ':old notes.txt'), 'mail client@example.com');
+  const carried = Object.fromEntries(result.refs.map((r) => [r.ref, r.carries]));
+  assert.deepEqual(carried['refs/heads/client/<person.slug>'], ['person.slug']);
+  assert.deepEqual(carried['refs/tags/v1'], ['person.name']);
+  assert.doesNotMatch(cli('rewrite', root, '--needles', needles, '--decisions', decisions).out, /Jane|jane|José|corp-mail/);
+});
+
+test('rewrite over a range reads every object its commits reach, keeps --not with the revisions after it, and refuses a shallow clone', () => {
+  const root = tree({ 'sub/a.txt': 'Jane Roe\n' });
+  git(root, 'init', '-q');
+  git(root, 'add', '.');
+  git(root, 'commit', '-q', '-m', 'chore: start');
+  const first = git(root, 'rev-parse', 'HEAD');
+  for (const name of ['b', 'c']) {
+    writeFileSync(join(root, name + '.txt'), name + '\n');
+    git(root, 'add', '.');
+    git(root, 'commit', '-q', '-m', 'chore: ' + name);
+  }
+  const needles = records('n.json', [{ label: 'person.name', value: 'Jane Roe' }]);
+  const decisions = records('d.json', [{ needle: 'person.name', replace: 'the client' }]);
+  const ranged = cli('rewrite', root, '--needles', needles, '--decisions', decisions, '--rev', first + '..main', '--json');
+  assert.equal(ranged.status, 3, 'the commit before the range still carries the needle, and the check says so');
+  const { map, commits, check } = ranged.json();
+  assert.equal(commits, 2);
+  assert.deepEqual(check.needles[0].content.map((c) => c.commit), [first]);
+  const tip = map[git(root, 'rev-parse', 'main')];
+  assert.equal(git(root, 'show', tip + ':sub/a.txt'), 'the client', 'a file the range\'s commits only carry is rewritten too');
+  assert.equal(git(root, 'rev-parse', tip + '~2'), first, 'the oldest rewritten commit keeps the parent outside the range');
+  assert.equal(cli('rewrite', root, '--needles', needles, '--decisions', decisions, '--rev', 'main', '--rev=--not', '--rev', first, '--json').json().commits, 2);
+  const shallow = join(temp('deid-shallow-'), 'clone');
+  git(tmpdir(), 'clone', '-q', '--depth', '1', 'file://' + root.replace(/\\/g, '/'), shallow);
+  const refused = cli('rewrite', shallow, '--needles', needles, '--decisions', decisions);
+  assert.equal(refused.status, 2);
+  assert.match(refused.out, /shallow/);
+});
+
+test('rewrite writes back a name that is not UTF-8 and a commit with no blank line before its message byte for byte', () => {
+  const root = tree({});
+  git(root, 'init', '-q');
+  const folder = Buffer.from([0xe9, 0x74, 0xe9]);
+  const body = Buffer.from('Jane Roe\n');
+  const message = 'chore: start';
+  const input = Buffer.concat([
+    Buffer.from('commit refs/heads/main\ncommitter Tester <tester@example.com> 1000 +0000\ndata ' + message.length + '\n' + message + '\nM 100644 inline '),
+    folder, Buffer.from('/jane-roe.txt\ndata ' + body.length + '\n'), body, Buffer.from('\n'),
+  ]);
+  const imported = spawnSync('git', ['fast-import', '--quiet'], { cwd: root, input, env });
+  assert.equal(imported.status, 0, String(imported.stderr));
+  const start = git(root, 'rev-parse', 'main');
+  const bare = 'tree ' + git(root, 'rev-parse', 'main^{tree}') + '\nparent ' + start + '\nauthor A <a@example.com> 2000 +0000\ncommitter A <a@example.com> 2000 +0000\n';
+  const made = spawnSync('git', ['hash-object', '-w', '--literally', '-t', 'commit', '--stdin'], { cwd: root, input: bare, encoding: 'utf8', env });
+  const tip = made.stdout.trim();
+  git(root, 'update-ref', 'refs/heads/main', tip);
+  const needles = records('n.json', [{ label: 'person.name', value: 'Jane Roe' }, { label: 'person.slug', value: 'jane-roe' }]);
+  const decisions = records('d.json', [{ needle: 'person.name', replace: 'the client' }, { needle: 'person.slug', replace: 'client-a' }]);
+  const run = cli('rewrite', root, '--needles', needles, '--decisions', decisions, '--json');
+  assert.equal(run.status, 3, 'a path under a name that is not UTF-8 is never moved, so its needle stays open');
+  const { map } = run.json();
+  const names = spawnSync('git', ['ls-tree', '-r', '-z', '--name-only', map[tip]], { cwd: root, env }).stdout;
+  assert.deepEqual(names, Buffer.concat([folder, Buffer.from('/jane-roe.txt\0')]), 'the folder name keeps its bytes');
+  const raw = spawnSync('git', ['cat-file', 'commit', map[tip]], { cwd: root, encoding: 'utf8', env }).stdout;
+  assert.ok(raw.endsWith('committer A <a@example.com> 2000 +0000\n'), 'no blank line or message is added');
+});
+
+test('rewrite refuses a path move onto a path a past tree already holds, and needs a decision file', () => {
+  const root = tree({ 'jane-roe.md': 'a\n', 'client.md': 'b\n' });
+  git(root, 'init', '-q');
+  git(root, 'add', '.');
+  git(root, 'commit', '-q', '-m', 'chore: start');
+  const needles = records('n.json', [{ label: 'person.slug', value: 'jane-roe' }]);
+  const run = cli('rewrite', root, '--needles', needles, '--decisions', records('d.json', [{ needle: 'person.slug', replace: 'client' }]));
+  assert.equal(run.status, 2);
+  assert.match(run.out, /<person\.slug>\.md onto client\.md/);
+  assert.doesNotMatch(run.out, /jane/);
+  assert.equal(cli('rewrite', root, '--needles', needles).status, 2);
+});
+
+test('rewrite signs again only the rewritten commits the repository user committed, and refuses before writing when it cannot sign', () => {
+  const scratch = temp('deid-sign-');
+  const key = join(scratch, 'signing-key');
+  spawnSync('ssh-keygen', ['-q', '-t', 'ed25519', '-N', '', '-C', 'me', '-f', key]);
+  writeFileSync(join(scratch, 'allowed'), 'me@example.com ' + readFileSync(key + '.pub', 'utf8'));
+  const root = tree({ 'a.txt': 'start\n' });
+  git(root, 'init', '-q');
+  for (const [k, v] of [['user.email', 'me@example.com'], ['user.name', 'Me'], ['gpg.format', 'ssh'], ['user.signingkey', key], ['gpg.ssh.allowedSignersFile', join(scratch, 'allowed')]]) git(root, 'config', k, v);
+  const me = { GIT_COMMITTER_NAME: 'Me', GIT_COMMITTER_EMAIL: 'me@example.com', GIT_AUTHOR_NAME: 'Me', GIT_AUTHOR_EMAIL: 'me@example.com' };
+  const bob = { GIT_COMMITTER_NAME: 'Bob', GIT_COMMITTER_EMAIL: 'bob@example.com', GIT_AUTHOR_NAME: 'Bob', GIT_AUTHOR_EMAIL: 'bob@example.com' };
+  git(root, 'add', '.');
+  gitAs(root, me, 'commit', '-q', '-S', '-m', 'chore: start');
+  const start = git(root, 'rev-parse', 'HEAD');
+  writeFileSync(join(root, 'a.txt'), 'Jane Roe\n');
+  gitAs(root, me, 'commit', '-q', '-S', '-am', 'feat: mine');
+  const mine = git(root, 'rev-parse', 'HEAD');
+  writeFileSync(join(root, 'b.txt'), 'b\n');
+  git(root, 'add', '.');
+  gitAs(root, bob, 'commit', '-q', '-m', 'feat: theirs');
+  const theirs = git(root, 'rev-parse', 'HEAD');
+  const needles = records('n.json', [{ label: 'person.name', value: 'Jane Roe' }]);
+  const decisions = records('d.json', [{ needle: 'person.name', replace: 'the operator' }]);
+  const run = cli('rewrite', root, '--needles', needles, '--decisions', decisions, '--json');
+  assert.equal(run.status, 0, run.out);
+  const { map, signing } = run.json();
+  assert.equal(signing, 'signed');
+  assert.equal(map[start], start);
+  assert.equal(git(root, 'log', '-1', '--format=%G?', map[mine]), 'G', 'the user committed it, so it is signed again');
+  assert.equal(git(root, 'log', '-1', '--format=%G?', map[theirs]), 'N', 'Bob committed it, so no signature claims it as ours');
+  assert.deepEqual(identities(root, map[theirs]), identities(root, theirs));
+  git(root, 'config', '--unset', 'user.signingkey');
+  const objects = git(root, 'count-objects', '-v');
+  writeFileSync(join(scratch, 'd2.json'), JSON.stringify([{ needle: 'person.name', replace: 'someone' }]));
+  const refused = cli('rewrite', root, '--needles', needles, '--decisions', join(scratch, 'd2.json'));
+  assert.equal(refused.status, 2);
+  assert.match(refused.out, /user\.signingkey/);
+  assert.equal(git(root, 'count-objects', '-v'), objects, 'nothing was written');
+});
+
+test('stale lists every ref, worktree, reflog and citation still on an old id, --write fixes the citations, and it exits 0 once nothing holds one', () => {
+  const { root, at } = leaked();
+  const needles = records('n.json', CLIENT);
+  const decisions = records('d.json', CLIENT_DECISIONS);
+  const rewritten = cli('rewrite', root, '--needles', needles, '--decisions', decisions, '--json');
+  const mapFile = join(temp('deid-map-'), 'map.json');
+  writeFileSync(mapFile, JSON.stringify(rewritten.json()));
+  const { map } = rewritten.json();
+  git(root, 'read-tree', '-m', '-u', at.merge, map[at.merge]);
+  git(root, 'update-ref', 'refs/heads/main', map[at.merge], at.merge);
+  const worktree = join(temp('deid-wt-'), 'wt');
+  git(root, 'worktree', 'add', '-q', '--detach', worktree, at.side);
+  writeFileSync(join(root, 'notes.md'), 'see ' + at.entered.slice(0, 9) + ' and\n' + at.entered + '\n');
+  git(root, 'branch', 'node_modules/x', at.side);
+  const run = cli('stale', root, '--needles', needles, '--map', mapFile, '--json');
+  assert.equal(run.status, 3, run.out);
+  const found = run.json();
+  assert.deepEqual(found.refs.map((r) => r.ref).sort(), ['refs/heads/node_modules/x', 'refs/heads/side', 'refs/tags/light', 'refs/tags/v1']);
+  assert.equal(found.worktrees.length, 1);
+  assert.ok(found.reflogs.some((r) => r.log === 'refs/heads/main'), 'the branch reflog still names the old tip');
+  assert.ok(found.reflogs.some((r) => r.log === 'refs/heads/node_modules/x'), 'a reflog under any folder name is read');
+  git(root, 'branch', '-D', 'node_modules/x');
+  assert.deepEqual(found.cites.map((c) => c.file + ':' + c.line + ':' + c.old.length), ['notes.md:1:9', 'notes.md:2:40']);
+  assert.equal(cli('stale', root, '--needles', needles, '--map', mapFile, '--write').status, 3, 'the refs, worktree and reflogs still hold old ids');
+  assert.equal(readFileSync(join(root, 'notes.md'), 'utf8'), 'see ' + map[at.entered].slice(0, 9) + ' and\n' + map[at.entered] + '\n');
+  git(root, 'update-ref', 'refs/heads/side', map[at.side], at.side);
+  git(root, 'update-ref', 'refs/tags/light', map[at.entered], at.entered);
+  git(root, 'tag', '-f', '-a', 'v1', '-m', 'release', map[at.merge]);
+  git(root, 'worktree', 'remove', '--force', worktree);
+  git(root, 'reflog', 'expire', '--expire=now', '--all');
+  const clean = cli('stale', root, '--needles', needles, '--map', mapFile);
+  assert.equal(clean.status, 0, clean.out);
+  assert.match(clean.out, /git gc/);
+  assert.equal(cli('history', root, '--needles', needles, '--decisions', decisions).status, 0, 'every ref is clean once they all moved');
 });
 
 test('usage errors exit 2: no needles, an unknown needle in the decisions, a needle too short to mean one value, history outside git', () => {
