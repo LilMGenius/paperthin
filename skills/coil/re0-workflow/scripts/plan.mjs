@@ -1,16 +1,18 @@
 #!/usr/bin/env node
-// Check the plan re0-workflow builds before it is shown, and the interruption or final report built from it (--report).
+// Check the plan re0-workflow builds before it is shown, the interruption or final report built from it (--report),
+// and that report against the record of what ran (--record).
 // The plan arrives as JSON on stdin and nothing is written anywhere: the coordinator keeps its plan in the conversation.
 // Plan: readback, understood_as, requirements [{id, text, unmet?}], steps [{id, target, predecessors, serves, type, precondition,
 // output, skippable, cost_owner, writes, lane, vcs?, destructive?, members?, user_members?, judgment_only?, added?, reason?, handoff?, bring_back?}],
 // and stop. A no-match or a cycle is reported to the human and never checked here. A report adds approval, stop_reached, outcome and result per step, status and reason per requirement.
-// Usage: <plan json> | node plan.mjs [-] [--report] [--json]
+// A checked run adds record: [{skill} | {write} | {commit}], each skill call, file write and commit in the order the run's own artifacts show them.
+// Usage: <plan json> | node plan.mjs [-] [--report | --record] [--json]
 // Exit codes: 0 every invariant holds; 1 one or more broken, each named; 2 usage error or invalid JSON.
 import { readFileSync, realpathSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { parseArgs } from 'node:util';
 
-const USAGE = 'usage: <plan json> | node plan.mjs [-] [--report] [--json]';
+const USAGE = 'usage: <plan json> | node plan.mjs [-] [--report | --record] [--json]';
 
 const COST = { skip: 'none', 'user-handoff': 'human', 'invoke-model-skill': 'run', 'session-step': 'run' };
 const TYPES = Object.keys(COST);
@@ -55,7 +57,15 @@ const RULES = [
   ['approval', 'a run write or commit (vcs) without approval, or anything started under order-only or pending (--report)'],
   ['status', 'a requirement status the outcomes do not back (--report)'],
   ['stop-reached', 'a stop claimed reached while anything waits, stopped or is unmet (--report)'],
+  ['assigned', 'a step whose place in the record holds a call of another skill than the one it was assigned (--record)'],
+  ['run-order', 'a step called before a step the shown order runs first, its predecessor included (--record)'],
+  ['unrecorded', 'a skill step reported ran or failed whose call the record does not show (--record)'],
+  ['not-run', 'a step the session did not run (skipped, waiting, or a handoff the human acts on) whose skill the record shows it called (--record)'],
+  ['unplanned', 'a call no step accounts for, nor a member of the step whose call came before it (--record)'],
+  ['write', 'a file written while no step that writes was running (--record)'],
+  ['commit', 'a commit made while no step that commits (vcs) was running, or a step that commits with none (--record)'],
 ];
+const EVENTS = ['skill', 'write', 'commit'];
 
 export class InputError extends Error {}
 
@@ -358,6 +368,105 @@ export function checkReport(plan) {
   return problems;
 }
 
+// The record holds the session's calls: a skill step that ran or failed made one, and a handoff is the human's act, never in it.
+const called = (s) => s.lane === 'model' && ['ran', 'failed'].includes(s.outcome);
+const label = (s) => s.id + ' (' + s.target + ')';
+
+export function checkRun(plan) {
+  const problems = checkReport(plan);
+  if (!isObject(plan) || !Array.isArray(plan.steps) || !Array.isArray(plan.requirements) || (plan.reject !== undefined && plan.reject !== null)) return problems;
+  const add = (rule, where, message) => problems.push({ rule, where, message });
+  const record = plan.record;
+  const event = (e) => isObject(e) && Object.keys(e).length === 1 && EVENTS.includes(Object.keys(e)[0]) && filled(Object.values(e)[0]);
+  if (!Array.isArray(record) || !record.every(event)) {
+    add('shape', 'record', 'record must list the run\'s events in the order they happened, each {"skill": name}, {"write": path} or {"commit": subject}');
+    return problems;
+  }
+  const steps = plan.steps.filter(isObject);
+  const g = graph(steps, () => {});
+  // Align the record's calls with the steps that call, in the shown order, at the least cost: a step's own call costs 0 and a call of
+  // another skill in its place 3; a step with no call costs 2, and so does a call no step takes, except the router's own
+  // (a forward or a resume) and a member's call after its pipeline's or sip's.
+  // Another skill costs less than a missing call plus a stray one, and two swapped calls cost less as a missing and a late call.
+  const seq = steps.filter(called);
+  const calls = record.map((e, i) => i).filter((i) => filled(record[i].skill));
+  const skill = (k) => record[calls[k]].skill;
+  const own = (k, j) => SELF.has(skill(k)) || (j > 0 && (seq[j - 1].members || []).includes(skill(k)));
+  const cost = Array.from({ length: calls.length + 1 }, () => Array(seq.length + 1).fill(Infinity));
+  const move = cost.map((row) => row.map(() => null));
+  cost[0][0] = 0;
+  for (let k = 0; k <= calls.length; k++) {
+    for (let j = 0; j <= seq.length; j++) {
+      const relax = (k2, j2, price, op) => {
+        if (cost[k][j] + price < cost[k2][j2]) [cost[k2][j2], move[k2][j2]] = [cost[k][j] + price, op];
+      };
+      if (k < calls.length && j < seq.length) relax(k + 1, j + 1, skill(k) === seq[j].target ? 0 : 3, 'pair');
+      if (j < seq.length) relax(k, j + 1, 2, 'step');
+      if (k < calls.length) relax(k + 1, j, own(k, j) ? 0 : 2, 'call');
+    }
+  }
+  const callAt = new Map();
+  const missed = [];
+  const loose = [];
+  for (let k = calls.length, j = seq.length; k || j; ) {
+    const op = move[k][j];
+    if (op === 'pair') {
+      k--;
+      j--;
+      callAt.set(seq[j].id, calls[k]);
+      if (skill(k) !== seq[j].target) add('assigned', seq[j].id, 'was assigned ' + seq[j].target + ', but its place in the record holds a call of ' + skill(k));
+    } else if (op === 'step') {
+      j--;
+      missed.unshift(seq[j]);
+    } else {
+      k--;
+      if (!own(k, j)) loose.unshift(calls[k]);
+    }
+  }
+  // A step with no call in its place whose skill was called elsewhere ran out of the shown order.
+  const late = new Map();
+  for (const s of missed) {
+    const i = loose.find((x) => record[x].skill === s.target);
+    if (i === undefined) {
+      add('unrecorded', s.id, 'is reported ' + s.outcome + ', but the record shows no call of ' + s.target);
+      continue;
+    }
+    late.set(s, i);
+    callAt.set(s.id, i);
+    loose.splice(loose.indexOf(i), 1);
+  }
+  const listed = steps.filter((s) => callAt.has(s.id));
+  const before = (i) => listed.filter((s) => callAt.get(s.id) < i).sort((a, b) => callAt.get(a.id) - callAt.get(b.id)).pop();
+  const when = (i) => (before(i) ? 'after the call of ' + label(before(i)) : 'before the first call');
+  for (const [s, i] of late) {
+    const early = listed.find((t) => steps.indexOf(t) > steps.indexOf(s) && callAt.get(t.id) < i);
+    if (!early) add('run-order', s.id, 'was called ' + when(i) + ', out of the shown order');
+    else add('run-order', early.id, g.ancestors(early).has(s.id) ? 'was called before its predecessor ' + label(s) : 'was called before ' + label(s) + ', which the shown order runs first');
+  }
+  for (const i of loose) {
+    const lost = steps.find((s) => s.target === record[i].skill && !called(s) && s.outcome !== undefined);
+    if (lost) add('not-run', lost.id, 'is reported ' + lost.outcome + ', but the record shows a call of ' + lost.target + ' ' + when(i));
+    else add('unplanned', 'record', 'a call of ' + record[i].skill + ' ' + when(i) + ' that no step of the shown plan, nor a member of the step called before it, accounts for');
+  }
+
+  // The steps running at an event: the step whose call came last before it, and the steps listed after it that make no call.
+  const running = (i) => {
+    const s = before(i);
+    const rest = steps.slice(s ? steps.indexOf(s) + 1 : 0);
+    const end = rest.findIndex((t) => callAt.has(t.id));
+    return [...(s ? [s] : []), ...(end < 0 ? rest : rest.slice(0, end))];
+  };
+  const done = (s) => ['ran', 'returned', 'failed'].includes(s.outcome);
+  record.forEach((e, i) => {
+    if (filled(e.write) && !running(i).some((s) => s.writes === true && done(s))) add('write', 'record', e.write + ' was written ' + when(i) + ', while no step that writes was running');
+    if (filled(e.commit) && !running(i).some((s) => s.vcs === true && done(s))) add('commit', 'record', 'the commit ' + JSON.stringify(e.commit) + ' was made ' + when(i) + ', while no step that commits was running');
+  });
+  for (const s of steps.filter((t) => t.vcs === true && ['ran', 'returned'].includes(t.outcome))) {
+    if (!record.some((e, i) => filled(e.commit) && running(i).includes(s))) add('commit', s.id, 'is reported ' + s.outcome + ' and commits, but the record shows no commit while it ran');
+  }
+  return problems;
+}
+
 // A shell that pipes text as UTF-8 may lead it with a byte-order mark, which JSON.parse rejects; the plan is the text after it.
 export function parse(raw) {
   try {
@@ -367,8 +476,8 @@ export function parse(raw) {
   }
 }
 
-export function format(problems, plan, report) {
-  if (!problems.length) return (report ? 'report' : 'plan') + ' holds: ' + plan.steps.length + ' step(s), ' + plan.requirements.length + ' requirement(s)';
+export function format(problems, plan, mode = 'plan') {
+  if (!problems.length) return mode + ' holds: ' + plan.steps.length + ' step(s), ' + plan.requirements.length + ' requirement(s)' + (mode === 'record' ? ', ' + plan.record.length + ' event(s)' : '');
   return [...problems.map((p) => p.rule + ' ' + p.where + ': ' + p.message), 'FAIL: ' + problems.length + ' problem(s)'].join('\n');
 }
 
@@ -376,7 +485,7 @@ export function main(argv, stdin, interactive = false) {
   let values;
   let positionals;
   try {
-    ({ values, positionals } = parseArgs({ args: argv, allowPositionals: true, options: { report: { type: 'boolean' }, json: { type: 'boolean' }, help: { type: 'boolean' } } }));
+    ({ values, positionals } = parseArgs({ args: argv, allowPositionals: true, options: { report: { type: 'boolean' }, record: { type: 'boolean' }, json: { type: 'boolean' }, help: { type: 'boolean' } } }));
   } catch (error) {
     if (typeof error.code === 'string' && error.code.startsWith('ERR_PARSE_ARGS')) {
       console.error(error.message + '\n' + USAGE);
@@ -409,8 +518,10 @@ export function main(argv, stdin, interactive = false) {
     }
     throw error;
   }
-  const problems = values.report ? checkReport(plan) : checkPlan(plan);
-  console.log(values.json ? JSON.stringify({ ok: !problems.length, problems }) : format(problems, plan, values.report));
+  // A record is read against the report it is the run of, so --record checks the report too.
+  const mode = values.record ? 'record' : values.report ? 'report' : 'plan';
+  const problems = { plan: checkPlan, report: checkReport, record: checkRun }[mode](plan);
+  console.log(values.json ? JSON.stringify({ ok: !problems.length, problems }) : format(problems, plan, mode));
   return problems.length ? 1 : 0;
 }
 
