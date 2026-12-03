@@ -390,6 +390,96 @@ test('report: a run step that commits needs approval though it is no write for s
   assert.deepEqual(reported((p) => { commit(p); at(p, 's1').writes = false; p.steps = p.steps.filter((s) => s.id !== 's3'); at(p, 's4').predecessors = ['s5']; p.approval = 'not-needed'; }).rules, ['approval']);
 });
 
+// The record of the run report() describes, read from its artifacts: each skill call, file write and commit in the order they happened.
+// sip calls re0 itself, one of its listed members; the session typed nothing for the handoff it stopped at.
+const faithful = () => [{ skill: 'skill-a' }, { write: 'docs/setup.md' }, { skill: 'skill-b' }, { skill: 'sip' }, { skill: 're0' }, { write: 'docs/setup.md' }];
+const recorded = (edit, record = faithful()) => {
+  const plan = report();
+  plan.record = record;
+  edit(plan);
+  return cli(plan, '--record');
+};
+
+test('record: a run whose record shows each step\'s assigned skill passes, and one that ran another skill in its place fails', () => {
+  assert.equal(recorded(() => {}).status, 0);
+  const other = recorded(() => {}, faithful().map((e) => (e.skill === 'skill-b' ? { skill: 'skill-x' } : e)));
+  assert.deepEqual(other.rules, ['assigned']);
+  assert.match(other.stdout, /s2.*skill-b.*skill-x/);
+});
+
+test('record: a call out of the shown order fails, naming a broken predecessor', () => {
+  const swapped = recorded(() => {}, [{ skill: 'skill-a' }, { write: 'docs/setup.md' }, { skill: 'sip' }, { skill: 'skill-b' }]);
+  assert.deepEqual(swapped.rules, ['run-order']);
+  assert.match(swapped.stdout, /predecessor s2/);
+});
+
+test('record: a step reported ran with no call in the record fails', () => {
+  assert.deepEqual(recorded(() => {}, faithful().filter((e) => e.skill !== 'skill-b')).rules, ['unrecorded']);
+});
+
+test('record: a step reported skipped or handed off whose skill was called fails', () => {
+  const broke = (p) => { Object.assign(at(p, 's2'), { outcome: 'skipped', result: 'its precondition broke' }); p.requirements[1].status = 'skipped'; p.requirements[1].reason = 's1 left nothing to check'; };
+  assert.equal(recorded(broke, faithful().filter((e) => e.skill !== 'skill-b')).status, 0);
+  assert.deepEqual(recorded(broke).rules, ['not-run']);
+  assert.deepEqual(recorded(() => {}, [...faithful(), { skill: 'skill-c' }]).rules, ['not-run']);
+});
+
+test('record: a returned handoff is the human\'s act, so a call of its skill in the session\'s record fails', () => {
+  const back = (p) => { Object.assign(at(p, 's4'), { outcome: 'returned', result: 'published' }); p.requirements[2].status = 'served'; p.stop_reached = true; };
+  assert.equal(recorded(back).status, 0);
+  assert.deepEqual(recorded(back, [...faithful(), { skill: 'skill-c' }]).rules, ['not-run']);
+});
+
+test('record: a call no step or member of the step before it accounts for fails, while the router\'s own calls are not steps', () => {
+  assert.deepEqual(recorded(() => {}, [...faithful().slice(0, 3), { skill: 'skill-z' }, ...faithful().slice(3)]).rules, ['unplanned']);
+  assert.deepEqual(recorded(() => {}, [{ skill: 'readback' }, ...faithful()]).rules, ['unplanned']);
+  assert.deepEqual(recorded(() => {}, [...faithful().slice(0, 2), { skill: 're0' }, ...faithful().slice(2)]).rules, ['unplanned']);
+  assert.equal(recorded(() => {}, [{ skill: 'paperthin' }, { skill: 're0-workflow' }, ...faithful()]).status, 0);
+});
+
+test('record: a write while no step that writes was running fails', () => {
+  assert.deepEqual(recorded(() => {}, [...faithful().slice(0, 3), { write: 'docs/other.md' }, ...faithful().slice(3)]).rules, ['write']);
+  assert.deepEqual(recorded(() => {}, [{ write: 'docs/setup.md' }, ...faithful()]).rules, ['write']);
+});
+
+test('record: a commit needs a step that commits, and a step that commits needs a commit', () => {
+  const commit = (p) => { p.steps.splice(2, 0, step('s5', 'commit the change', ['s2'], ['r1'], { type: 'session-step', lane: 'none', vcs: true, outcome: 'ran', result: 'committed' })); at(p, 's3').predecessors = ['s5']; };
+  const committed = [...faithful().slice(0, 3), { commit: 'fix(docs): rewrite the setup section' }, ...faithful().slice(3)];
+  assert.equal(recorded(commit, committed).status, 0);
+  assert.deepEqual(recorded(commit).rules, ['commit']);
+  assert.deepEqual(recorded(() => {}, committed).rules, ['commit']);
+});
+
+test('record: a member\'s call belongs to the step that runs it, even when a later step is assigned the same skill', () => {
+  // s1 is a pipeline that runs skill-b itself; s2 runs skill-b again for its own requirement.
+  const pipeline = (p) => { at(p, 's1').members = ['skill-b']; };
+  const both = [{ skill: 'skill-a' }, { skill: 'skill-b' }, { write: 'docs/setup.md' }, { skill: 'skill-b' }, { skill: 'sip' }, { skill: 're0' }, { write: 'docs/setup.md' }];
+  assert.equal(recorded(pipeline, both).status, 0);
+  // After the closing sip, a later step's shower is told from the shower sip runs itself.
+  const later = (p) => { Object.assign(at(p, 's4'), { outcome: 'returned', result: 'published' }); p.requirements[2].status = 'served'; p.stop_reached = true; p.steps.push(step('s5', 'shower', ['s4'], ['r3'], { outcome: 'ran', result: 'reads clearly' })); };
+  const tail = [{ skill: 'sip' }, { skill: 'shower' }, { skill: 're0' }, { write: 'docs/setup.md' }, { skill: 'shower' }];
+  assert.equal(recorded(later, [...faithful().slice(0, 3), ...tail]).status, 0);
+  assert.deepEqual(recorded(later, [...faithful().slice(0, 3), ...tail.slice(0, -1), { skill: 'skill-z' }]).rules, ['assigned']);
+});
+
+test('record: a returned handoff whose call is not in the record leaves the next call of its skill to the step that made it', () => {
+  const again = (p) => { Object.assign(at(p, 's4'), { outcome: 'returned', result: 'published' }); p.requirements[2].status = 'served'; p.stop_reached = true; p.steps.push(step('s5', 'skill-c', ['s4'], ['r3'], { outcome: 'ran', result: 'checked the release' })); };
+  assert.equal(recorded(again, [...faithful(), { skill: 'skill-c' }]).status, 0);
+});
+
+test('record: a commit during a returned handoff counts only when that handoff is marked as committing', () => {
+  const human = (vcs) => (p) => { Object.assign(at(p, 's4'), { outcome: 'returned', result: 'published', vcs }); p.requirements[2].status = 'served'; p.stop_reached = true; };
+  const committed = [...faithful(), { commit: 'chore(release): publish' }];
+  assert.deepEqual(recorded(human(false), committed).rules, ['commit']);
+  assert.equal(recorded(human(true), committed).status, 0);
+});
+
+test('record: a missing or malformed record fails as shape, and the report it is read against is still checked', () => {
+  assert.deepEqual(recorded((p) => { delete p.record; }).rules, ['shape']);
+  assert.deepEqual(recorded(() => {}, [{ skill: 'skill-a', write: 'docs/setup.md' }]).rules, ['shape']);
+  assert.deepEqual(recorded((p) => { p.stop_reached = true; }).rules, ['stop-reached']);
+});
+
 test('report: a plan whose only run step commits passes the plan check and needs approval to run', () => {
   const commitOnly = (p) => { p.requirements = [p.requirements[0]]; p.steps = [step('s1', 'skill-a', [], ['r1']), step('s2', 'commit the change', ['s1'], ['r1'], { type: 'session-step', lane: 'none', vcs: true })]; };
   assert.equal(planted(commitOnly).status, 0);
