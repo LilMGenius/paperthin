@@ -1,4 +1,4 @@
 interface:
   display_name: "re0-readme"
-  short_description: "Redraft README, AGENTS.md, manifests and llms.txt for readers"
-  default_prompt: "Use $re0-readme to redraft this README and AGENTS.md for their readers and align the manifests and llms.txt."
+  short_description: "Redraft README and AGENTS.md; align manifests and llms.txt"
+  default_prompt: "Use $re0-readme to redraft this README and AGENTS.md for their readers and align the manifests, the About and llms.txt."

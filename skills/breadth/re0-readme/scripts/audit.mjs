@@ -1,7 +1,7 @@
 #!/usr/bin/env node
-// Report the lines of a repository's README.md written for an agent, the lines of its AGENTS.md written for a person, and
-// the manifests (package.json, plugin and marketplace files, agents/openai.yaml) whose names or addresses disagree, and
-// the llms.txt entries a web chat cannot fetch.
+// Report the lines of a repository's README.md written for an agent, the lines of its AGENTS.md written for a person, a
+// skills repository's shipped skills its README never names, the manifests (package.json, plugin and marketplace files,
+// agents/openai.yaml) whose names or addresses disagree, and the llms.txt entries a web chat cannot fetch.
 // The rules are one table with stable ids; every matching rule is reported, sorted by file, line and id.
 // Usage: node audit.mjs [<repo-root>] [--kind app|cli|library|skills] [--loop-dir <name>]... [--since <commit>] [--strict] [--json] [--rules]
 //        node audit.mjs [<repo-root>] --host <owner/repo> [--kind app|cli|library|skills] [--fix] [--strict] [--json]
@@ -74,7 +74,16 @@ function dimensions(b) {
 
 
 // The files whose fields a host shows on the repository page, in the order a field is taken from.
-export const HOST_MANIFESTS = ['package.json', '.claude-plugin/plugin.json', '.claude-plugin/marketplace.json', '.codex-plugin/plugin.json', '.cursor-plugin/plugin.json'];
+export const HOST_MANIFESTS = ['package.json', '.claude-plugin/plugin.json', '.claude-plugin/marketplace.json', '.codex-plugin/plugin.json', '.cursor-plugin/plugin.json', '.agents/plugins/marketplace.json'];
+
+// Where a manifest keeps a description and keywords: its top level, and in a marketplace file also its metadata and each
+// plugin it lists. Each place is named, so a disagreement points at the one to fix.
+function places(file, data) {
+  const at = [[file, data], [file + ' metadata', data.metadata], ...(Array.isArray(data.plugins) ? data.plugins.map((p, i) => [file + ' plugins[' + i + ']', p]) : [])];
+  return at.filter(([, v]) => v && typeof v === 'object' && !Array.isArray(v)).map(([where, v]) => ({ where, description: v.description, keywords: v.keywords }));
+}
+const allPlaces = (manifests) => HOST_MANIFESTS.filter((f) => manifests[f]).flatMap((f) => places(f, manifests[f]));
+const firstText = (values) => values.find((v) => typeof v === 'string' && v.trim()) || '';
 // The host audit's rule table. "fail" exits 1, "review" asks a person to compare two values and fails only under --strict,
 // "option" is a trade-off offered to the owner that never fails.
 export const HOST_RULES = Object.freeze([
@@ -101,37 +110,36 @@ const KIND_TOPICS = { skills: ['agent-skills'], cli: ['cli'], library: [], app: 
 // GitHub's topic rules: lowercase letters, digits and hyphens, at most 50 characters.
 export const toTopic = (word) => String(word).toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '');
 
-// The About a repository's manifests imply: the description and homepage of the first manifest that states one,
-// and the keywords of every manifest as topics, with the kind's fixed topics, in first-seen order.
+// The About a repository's manifests imply: the first description any place states and the first manifest homepage,
+// and the keywords of every place as topics, with the kind's fixed topics, in first-seen order.
 export function projectHost(manifests, kind) {
   const present = HOST_MANIFESTS.filter((f) => manifests[f]);
-  const first = (key) => present.map((f) => manifests[f][key]).find((v) => typeof v === 'string' && v.trim()) || '';
-  const keywords = present.flatMap((f) => manifests[f].keywords || []);
+  const all = allPlaces(manifests);
+  const keywords = all.flatMap((p) => (Array.isArray(p.keywords) ? p.keywords : []));
   const topics = [];
   // With no keywords in any manifest the manifests say nothing about topics, so none are projected.
   for (const word of keywords.length ? [...(KIND_TOPICS[kind] || []), ...keywords] : []) {
     const topic = toTopic(word);
     if (topic && topic.length <= 50 && !topics.includes(topic)) topics.push(topic);
   }
-  return { description: first('description'), topics, homepage: first('homepage') };
+  return { description: firstText(all.map((p) => p.description)), topics, homepage: firstText(present.map((f) => manifests[f].homepage)) };
 }
 
-// Manifests that disagree with each other: a description that is neither the first one nor its long form, and a
-// keyword one manifest carries that another keyword-carrying manifest lacks.
+// Manifests that disagree with each other: a description in any place that is neither the first one nor its long form,
+// and a keyword one place carries that another keyword-carrying place lacks.
 function manifestFindings(manifests, add) {
-  const present = HOST_MANIFESTS.filter((f) => manifests[f]);
+  const places = allPlaces(manifests);
   const pkg = manifests['package.json'] || {};
-  const lead = present.map((f) => manifests[f].description).find((v) => typeof v === 'string' && v.trim());
-  for (const f of present) {
-    const d = manifests[f].description;
-    if (typeof d === 'string' && d !== lead && d !== pkg.longDescription) add('H14', 'Manifests disagree on the description: ' + f);
+  const lead = firstText(places.map((p) => p.description));
+  for (const p of places) {
+    if (typeof p.description === 'string' && p.description !== lead && p.description !== pkg.longDescription) add('H14', 'Manifests disagree on the description: ' + p.where);
   }
-  const withKeywords = present.filter((f) => Array.isArray(manifests[f].keywords));
-  const all = [...new Set(withKeywords.flatMap((f) => manifests[f].keywords.map(toTopic)))];
-  for (const f of withKeywords) {
-    const own = new Set(manifests[f].keywords.map(toTopic));
+  const withKeywords = places.filter((p) => Array.isArray(p.keywords));
+  const all = [...new Set(withKeywords.flatMap((p) => p.keywords.map(toTopic)))];
+  for (const p of withKeywords) {
+    const own = new Set(p.keywords.map(toTopic));
     const lacks = all.filter((k) => !own.has(k));
-    if (lacks.length) add('H15', 'Manifests disagree on keywords: ' + f + ' lacks ' + lacks.join(', '));
+    if (lacks.length) add('H15', 'Manifests disagree on keywords: ' + p.where + ' lacks ' + lacks.join(', '));
   }
   if (all.length > 20) add('H16', 'More than 20 keywords: GitHub keeps 20 topics, so trim the manifests');
 }
@@ -290,7 +298,7 @@ const LLMS_SEV = AGENTS_SEV;
 const GUIDE_BYTES = 32768;
 const GUIDE_LINES = 200;
 
-// Severity per kind: "fail" exits 1, "note" is reported, "off" is not checked. --strict raises note to fail.
+// Severity per kind: "fail" exits 1, "warn" and "note" are reported, "off" is not checked. --strict raises warn and note to fail.
 export function buildRules(localDirs) {
   const dirs = localDirs.length ? '(^|[\\s\x60(/])(' + localDirs.map(escape).join('|') + ')/|' : '';
   const rule = (id, file, why, re, sev) => ({ id, file, why, re, sev });
@@ -307,6 +315,7 @@ export function buildRules(localDirs) {
     rule('R10', 'README.md', 'repeated first-column groups: consider one section per group', null, { app: 'warn', cli: 'warn', library: 'warn', skills: 'warn' }),
     rule('R11', 'README.md', 'status column: consider icons with words and a one-sentence legend', null, { app: 'note', cli: 'note', library: 'note', skills: 'note' }),
     rule('R12', 'README.md', 'mobile support without a phone screenshot', null, { app: 'fail', cli: 'off', library: 'off', skills: 'off' }),
+    rule('R13', 'README.md', 'a shipped skill folder whose name the README never gives', null, { app: 'off', cli: 'off', library: 'off', skills: 'fail' }),
     rule('A1', 'AGENTS.md', 'an image', /!\[[^\]]*\]\([^)]*\.(gif|png|jpe?g|webp|svg)\)|<img\s/i, AGENTS_SEV),
     rule('A2', 'AGENTS.md', 'a badge', /img\.shields\.io|\[!\[/i, AGENTS_SEV),
     rule('A3', 'AGENTS.md', 'a pitch sentence', /\b(imagine|your team will|the best way to|world[- ]class|blazing(ly)? fast|delightful|effortless(ly)?|seamless(ly)?)\b/i, AGENTS_SEV),
@@ -316,7 +325,7 @@ export function buildRules(localDirs) {
     rule('L1', 'llms.txt', 'an entry names a file this repository does not have', null, LLMS_SEV),
     rule('L2', 'llms.txt', 'an entry reaches a file of this repository by a relative path or a page, not its absolute raw address', null, LLMS_SEV),
     rule('L3', 'llms-full.txt', 'a full copy of the docs (llms-full.txt) in a skills repository, which a plugin directory\'s validator fetches and can time out on', null, { app: 'off', cli: 'off', library: 'off', skills: 'fail' }),
-    rule('L4', 'llms.txt', 'no full copy of the docs (llms-full.txt) beside llms.txt in a repository no plugin directory lists', null, { app: 'note', cli: 'note', library: 'note', skills: 'off' }),
+    rule('L4', 'llms.txt', 'no full copy of the docs (llms-full.txt) beside llms.txt outside a skills repository', null, { app: 'note', cli: 'note', library: 'note', skills: 'off' }),
   ];
 }
 
@@ -437,8 +446,15 @@ function scan(root, file, kind, rules, as = file) {
       hits.push({ line: 1, id: rule.id, sev: rule.sev[kind], why: rule.why, text: 'README has no phone image' });
     }
   }
+  // A skills repository's README is where a user learns what to call, so each shipped skill is named in it, never a sample.
+  const r13 = rules.find((r) => r.id === 'R13');
+  if (file === 'README.md' && r13.sev[kind] !== 'off') {
+    for (const folder of skillFolders(root)) {
+      if (!new RegExp('(^|[^a-z0-9-])' + escape(folder.split('/').at(-1)) + '(?![a-z0-9-])', 'i').test(text)) hits.push({ line: 1, id: 'R13', sev: r13.sev[kind], why: r13.why, text: folder });
+    }
+  }
   if (file === 'README.md') {
-    const tableRow = (raw) => raw.trim().startsWith('|') ? raw.trim().slice(1).replace(/\|$/, '').split(/(?<!\\)\|/).map((cell) => cell.trim()) : null;
+    const tableRow =(raw) => raw.trim().startsWith('|') ? raw.trim().slice(1).replace(/\|$/, '').split(/(?<!\\)\|/).map((cell) => cell.trim()) : null;
     for (let i = 0; i + 2 < lines.length; i++) {
       const header = !lines[i].code && tableRow(lines[i].raw);
       const separator = !lines[i + 1].code && tableRow(lines[i + 1].raw);
@@ -645,6 +661,8 @@ export function format(result) {
   else if (result.agentsMissing && result.agents.file === 'CLAUDE.md') out.push('AGENTS.md: missing (CLAUDE.md read as the agent guide)');
   for (const r of [result.readme, result.agents]) {
     if (r.missing) {
+      // A link outside the repository was named on the AGENTS.md line; its target is no file of this repository.
+      if (link?.state === 'outside' && r === result.agents) continue;
       out.push(r.file + ': missing' + (r.file === 'AGENTS.md' ? ' (agent material in README usually means this file does not exist yet)' : ''));
       continue;
     }

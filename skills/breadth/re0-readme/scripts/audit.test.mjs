@@ -232,6 +232,7 @@ test('an import line and a link outside the repository are named for what they a
   assert.equal(outside.agentsMissing, true);
   assert.deepEqual(outside.agents.hits, [], 'a file outside the repository is never read');
   assert.match(lib.format(outside), /^AGENTS\.md: a link to \.\.\/outside\.md, outside the repository, so a clone has no guide$/m);
+  assert.doesNotMatch(lib.format(outside), /^\.\.\/outside\.md: missing/m, 'a path outside the repository is not reported as one of its files');
   writeFileSync(join(inner, 'AGENTS.md'), '/etc/guide.md');
   assert.match(lib.format(audit(inner, { kind: 'library' })), /^AGENTS\.md: a link to \/etc\/guide\.md, outside the repository/m, 'an absolute path is outside too');
 });
@@ -260,13 +261,26 @@ test('the CLI runs through a linked skill folder and keeps its exit codes', () =
   }
 });
 
+const fixture = (name) => readFileSync(join(here, 'fixtures', `samplekit-${name}.txt`), 'utf8');
+
 test('existing README grouping and status columns surface before the redesign and disappear afterward', () => {
-  const read = (name) => readFileSync(join(here, 'fixtures', `samplekit-${name}.txt`), 'utf8');
-  const findings = (name) => audit(repo({ 'README.md': read(name), 'AGENTS.md': '# Agents\n' }), { kind: 'app' }).readme.hits.map((hit) => hit.id);
+  const findings = (name) => audit(repo({ 'README.md': fixture(name), 'AGENTS.md': '# Agents\n' }), { kind: 'app' }).readme.hits.map((hit) => hit.id);
   assert.ok(findings('before').includes('R10'));
   assert.ok(findings('before').includes('R11'));
   assert.ok(!findings('after').includes('R10'));
   assert.ok(!findings('after').includes('R11'));
+});
+
+test('a skills README that never names a shipped skill fails once per skill it leaves out', () => {
+  const skills = Object.fromEntries(['doc-convert', 'doc-diff', 'doc-batch', 'doc-watch'].flatMap((name) => [
+    ['skills/' + name + '/SKILL.md', 'x'], ['skills/' + name + '/agents/openai.yaml', 'default_prompt: "Use $' + name + '."\n'],
+  ]));
+  const missed = (name, kind = 'skills') => audit(repo({ ...skills, 'README.md': fixture(name), 'AGENTS.md': '# Agents\n' }), { kind }).readme.hits.filter((hit) => hit.id === 'R13');
+  const before = missed('before');
+  assert.deepEqual(before.map((hit) => hit.sev + ' ' + hit.text), ['fail skills/doc-watch'], 'usage cut to a sample leaves a shipped skill unnamed');
+  assert.deepEqual(missed('after'), [], 'every shipped skill has its line');
+  assert.deepEqual(missed('before', 'app'), [], 'only a skills repository is held to its skill folders');
+  assert.match(cliAt(tmpdir(), '--rules').stdout, /^R13 +README\.md +app=off cli=off library=off skills=fail /m);
 });
 
 
@@ -342,6 +356,37 @@ test('manifests that disagree fail before anything is projected', () => {
   ok.topics = ['tool'];
   assert.ok(!auditHost(ok).findings.some(f => f.id === 'H14'), 'a manifest carrying the long description is a copy, not a disagreement');
 });
+test('a description or keywords a marketplace file keeps under metadata or plugins is compared with the other manifests', () => {
+  const root = repo({
+    'package.json': JSON.stringify({ description: 'A useful tool.', keywords: ['tool'] }),
+    '.claude-plugin/marketplace.json': JSON.stringify({ name: 'kit', metadata: { description: 'An old tool.' }, plugins: [{ name: 'kit', source: './', description: 'A useful tool.', keywords: ['tool', 'stale'] }] }),
+  });
+  const s = goodHost(); s.topics = ['tool']; Object.assign(s, lib.readLocalManifests(root)); s.kind = 'library';
+  const r = auditHost(s);
+  assert.ok(r.findings.some((f) => f.id === 'H14' && /marketplace\.json metadata/.test(f.text)), 'a nested description that disagrees: ' + JSON.stringify(r.findings));
+  assert.ok(r.findings.some((f) => f.id === 'H15' && /package\.json lacks stale/.test(f.text)), 'a nested keyword another manifest lacks');
+  assert.equal(r.ok, false);
+  writeFileSync(join(root, '.claude-plugin/marketplace.json'), JSON.stringify({ name: 'kit', metadata: { description: 'A useful tool.' }, plugins: [{ name: 'kit', source: './', description: 'A useful tool.', keywords: ['tool'] }] }));
+  const agree = goodHost(); agree.topics = ['tool']; Object.assign(agree, lib.readLocalManifests(root)); agree.kind = 'library';
+  assert.deepEqual(auditHost(agree).findings, []);
+  assert.equal(projectHost({ '.claude-plugin/marketplace.json': { metadata: { description: 'Only here.' }, plugins: [{ keywords: ['kit'] }] } }, 'library').description, 'Only here.', 'a marketplace alone still projects its description');
+});
+
+test('.agents/plugins/marketplace.json is read for the About like the other manifests', () => {
+  const root = repo({
+    'package.json': JSON.stringify({ description: 'A useful tool.', keywords: ['tool'] }),
+    '.agents/plugins/marketplace.json': JSON.stringify({ name: 'kit', plugins: [{ name: 'kit', description: 'Another tool.', keywords: ['tool', 'extra'] }] }),
+  });
+  const s = goodHost(); s.topics = ['tool']; Object.assign(s, lib.readLocalManifests(root)); s.kind = 'library';
+  assert.ok(s.manifests['.agents/plugins/marketplace.json'], 'read from the root');
+  const r = auditHost(s);
+  assert.ok(r.findings.some((f) => f.id === 'H14' && /\.agents\/plugins\/marketplace\.json/.test(f.text)), 'its description is compared');
+  assert.ok(r.findings.some((f) => f.id === 'H15' && /extra/.test(f.text)), 'its keywords are compared');
+  const served = { 'repos/owner/repo/contents/.agents/plugins/marketplace.json': { content: Buffer.from(JSON.stringify({ name: 'kit' })).toString('base64') } };
+  const run = (cmd, args) => (served[args[1]] ? { status: 0, stdout: JSON.stringify(served[args[1]]) } : { status: 1, stderr: 'not found' });
+  assert.ok(lib.readManifests('owner/repo', run).manifests['.agents/plugins/marketplace.json'], 'read from the host too');
+});
+
 test('keywords become GitHub topics: lowercase, hyphenated, at most 50 characters and 20 topics', () => {
   const m = { 'package.json': { description: 'x', keywords: ['Single Source of Truth', 'Node.js', 'a'.repeat(60), 'node.js'] } };
   assert.deepEqual(projectHost(m, 'library').topics, ['single-source-of-truth', 'node-js']);
@@ -496,15 +541,31 @@ test('with no manifest --fix writes nothing, and the audit names the write a rew
   assert.match(result.findings.find((f) => f.id === 'H10').text, /--fix writes none.*gh repo edit owner\/repo --add-topic/);
 });
 
-test('step 13 passes the kind step 2 settled and states what --host needs and refuses', () => {
-  const host = steps.find((s) => /^13\. /.test(s));
-  assert.match(host, /--host <owner\/repo> \[--kind <kind>\]/);
-  assert.match(host, /GitHub/);
+test('the hosted step passes the kind step 2 settled and states what --host needs, and step 1 what it refuses', () => {
+  const host = steps.find((s) => /^\d+\. \*\*Project the hosted surface/.test(s));
+  assert.match(host, /step 1's second form/);
+  assert.match(host, /the kind step 2 settled/);
+  assert.match(host, /GitHub CLI \(`gh`\)/);
   const refused = cliAt(tmpdir(), '--host', 'owner/repo', '--since', 'HEAD');
   assert.equal(refused.status, 2);
-  for (const flag of refused.stderr.match(/--[a-z][a-z-]*/g)) assert.match(host, new RegExp('`' + flag + '`'), flag);
+  assert.match(steps[0], /second form, which takes only the flags its line shows/);
   const absent = Object.assign(new Error('spawn gh ENOENT'), { code: 'ENOENT' });
   assert.throws(() => readHost('owner/repo', () => ({ status: null, error: absent })), /GitHub CLI/);
+});
+
+test('the step that aligns the manifests calls labelchk for the topics and each registry, and its lists wait for approval', () => {
+  const align = steps.find((s) => /^\d+\. \*\*Align the manifests/.test(s));
+  assert.ok(align, 'a step aligns the manifests');
+  assert.match(align, /call the Skill tool with "labelchk" when it is installed, once for the repository's topics and once for each registry a manifest publishes to/i);
+  assert.match(align, /keywords the owner approves are written into every keyword-carrying manifest/);
+  assert.match(skillDoc.split('## Rules')[1].split('## Verification')[0], /approval[^\n]*labelchk lists to attach or detach/);
+});
+
+test('every step SKILL.md cites is a numbered Workflow step, numbered in order', () => {
+  assert.deepEqual(steps.map((s) => Number(s.match(/^(\d+)\./)[1])), steps.map((_, i) => i + 1));
+  const cited = [...skillDoc.matchAll(/\bsteps? (\d+(?:(?:, | and | or | to )\d+)*)/g)].flatMap((m) => m[1].match(/\d+/g).map(Number));
+  assert.ok(cited.length);
+  for (const n of cited) assert.ok(n >= 1 && n <= steps.length, 'step ' + n + ' does not exist');
 });
 
 test('SKILL.md step 1 shows every flag the script takes and names every severity its rules use', () => {
