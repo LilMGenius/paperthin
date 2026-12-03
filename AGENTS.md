@@ -13,7 +13,7 @@ Paperthin is an agent-agnostic suite of plain-Markdown skills that keep an artif
 
 A change lands in the doc whose reader needs it, often both: agent mechanism goes in this guide or `.agents/`, never README, and a change to what users see or do also updates README. `re0-readme` audits the split.
 
-`npm run check` runs [check.cjs](./scripts/gates/check.cjs) over five gates: `skills`, `catalog`, `links`, `prose` and `llms`. `npm test` proves every check can fail, and CI runs both plus [check-commit-messages.cjs](./scripts/gates/check-commit-messages.cjs) over every pull request and push. A rule marked *(checked: <gate>)* is decided by that gate; the rest is judgment. When `llms` reports llms.txt stale (it lists the README and every skill's description), regenerate it with `node scripts/gates/llms.cjs`.
+`npm run check` runs [check.cjs](./scripts/gates/check.cjs) over five gates: `skills`, `catalog`, `links`, `prose` and `llms`. `npm test` proves every check can fail, and CI runs both plus [check-commit-messages.cjs](./scripts/gates/check-commit-messages.cjs) over every pull request and push. `main` takes a change only through a pull request: its repository ruleset requires one with a passing `validate`, keeps the history linear, refuses a force push or deletion, and lets no one bypass it. A rule marked *(checked: <gate>)* is decided by that gate; the rest is judgment. When `llms` reports llms.txt stale (it lists the README and every skill's description), regenerate it with `node scripts/gates/llms.cjs`.
 
 Sections run from the principles, through the repository map and one skill's anatomy, to how skills relate and how a change ships.
 
@@ -53,6 +53,8 @@ Around `skills/`, each top-level folder has one job: `.agents/` holds the contra
 ## Local provenance
 
 `.re0/` is this repo's own provenance, gitignored, never shipped and never canonical: per-cycle iteration casebooks (`.re0/iteration/`), the release rail (`.re0/release/`), and the tutorial's attempt records (`.re0/tutorial/`, one per attempt, never edited in place).
+
+Local state (`TODO*.local.md`, `AGENTS.local.md`, `.re0/`, `.omo/`) lives in a separate dev worktree of this repository, and a checkout of `main` reaches it through symlinks or junctions, never hardlinks, which an editor that saves by rewriting the file splits in two.
 
 Every casebook is kept, and its folder says its state: `.re0/iteration/planned/` holds a cycle whose build has not started, queued or held, `active/` one in progress, and `completed/` one whose work landed or whose verdict closed it, rejection included. Every casebook in `planned/` or `active/` has an entry in the root `TODO.local.md` linking its current path. The session that starts a planned cycle's first turn moves it to `active/`; the session that records a verdict closing a cycle without a release (rejected, absorbed, superseded) moves it to `completed/` and removes its TODO entry; a release moves it at [Releasing](#releasing) step 6. A move keeps the folder's name, its provisional version included, and rewrites the TODO link and the casebook's relative links in the same step. [`re0-plan`](./skills/coil/re0-plan/SKILL.md) opens each casebook as `active/<version>-<workname>/`, or `planned/` when the cycle waits for a later session, and owns the files it is seeded with.
 
