@@ -218,7 +218,7 @@ test('the CLI runs through a linked skill folder and keeps its exit codes', () =
 });
 
 test('existing README grouping and status columns surface before the redesign and disappear afterward', () => {
-  const read = (name) => readFileSync(join(here, 'fixtures', `vibeghost-${name}.txt`), 'utf8');
+  const read = (name) => readFileSync(join(here, 'fixtures', `samplekit-${name}.txt`), 'utf8');
   const findings = (name) => audit(repo({ 'README.md': read(name), 'AGENTS.md': '# Agents\n' }), { kind: 'app' }).readme.hits.map((hit) => hit.id);
   assert.ok(findings('before').includes('R10'));
   assert.ok(findings('before').includes('R11'));

@@ -1,13 +1,13 @@
-# VibeGhost
+# SampleKit
 
-### The Ghost for vibe coders: Git-backed load/save for AI coding environments (`.agenv`)
+### A kit for vibe coders: Git-backed load/save for AI coding environments (`.agenv`)
 
-Apply a known-good setup across Windows, macOS, and Linux. VibeGhost restores the tools, settings, services, launchers, and agent skills that make up an AI coding environment.
+Apply a known-good setup across Windows, macOS, and Linux. SampleKit restores the tools, settings, services, launchers, and agent skills that make up an AI coding environment.
 
 ## Install
 
 ```bash
-npx -y skills@latest add LilMGenius/vibeghost --global --agent '*' --skill '*' -y
+npx -y skills@latest add example/samplekit --global --agent '*' --skill '*' -y
 ```
 
 Call `$load` to apply an environment or `$save` to capture intentional changes.
