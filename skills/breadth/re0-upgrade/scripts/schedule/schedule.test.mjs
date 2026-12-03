@@ -1,11 +1,12 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { mkdtempSync, rmSync, symlinkSync } from 'node:fs';
+import { mkdtempSync, readFileSync, rmSync, symlinkSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { cronInstall, cronRemove, jobArgs, lastRun, launchdPlist, logFile, namesToAdd, npxCommand, rotate, systemdUnits, tagFromRedirect, windowsTask } from './schedule.mjs';
+import { cronInstall, cronRemove, jobArgs, lastRun, launchdPlist, logFile, namesToAdd, npxCommand, rotate, staleNote, systemdUnits, tagFromRedirect, windowsTask } from './schedule.mjs';
+import { readRules } from '../upgrade.mjs';
 
 const here = dirname(fileURLToPath(import.meta.url));
 const scratch = mkdtempSync(join(tmpdir(), 're0-schedule-'));
@@ -77,15 +78,28 @@ test('the catalog diff adds every latest catalog name not installed, and nothing
   assert.deepEqual(namesToAdd(catalog, ['someone-else']), [], 'the job never installs paperthin from nothing');
 });
 
+test('the run names each stale name it leaves installed, since skills update keeps a skill deleted upstream', () => {
+  const rules = readRules(readFileSync(join(here, '..', '..', 'SKILL.md'), 'utf8'));
+  assert.equal(staleNote(rules, ['catchup', 're0-decide', 'recap0', 're0', 'someone-else']), 'stale, kept until re0-upgrade retires them: catchup (now recap0), re0-decide (retired)');
+  assert.equal(staleNote(rules, ['recap0', 're0']), null, 'a current install has nothing to name');
+});
+
 const block = (n, exit) => '=== run 2026-11-0' + n + 'T00:00:00.000Z\nout ' + n + '\n' + (exit === undefined ? '' : '=== exit ' + exit + ' 2026-11-0' + n + 'T00:01:00.000Z\n');
 
 test('the log keeps the last N runs and reports the newest, a crashed run without an exit line included', () => {
   let log = '';
   for (let n = 1; n <= 5; n += 1) log = rotate(log, block(n, n === 4 ? 1 : 0), 3);
   assert.equal(log, block(3, 0) + block(4, 1) + block(5, 0));
-  assert.deepEqual(lastRun(log), { started: '2026-11-05T00:00:00.000Z', ended: '2026-11-05T00:01:00.000Z', exit: 0 });
-  assert.deepEqual(lastRun(rotate(log, block(6), 3)), { started: '2026-11-06T00:00:00.000Z', ended: null, exit: null });
+  assert.deepEqual(lastRun(log), { started: '2026-11-05T00:00:00.000Z', ended: '2026-11-05T00:01:00.000Z', exit: 0, stale: null });
+  assert.deepEqual(lastRun(rotate(log, block(6), 3)), { started: '2026-11-06T00:00:00.000Z', ended: null, exit: null, stale: null });
   assert.equal(lastRun(''), null);
+});
+
+test('status carries the stale names the last run logged, so it points back to re0-upgrade', () => {
+  const rules = readRules(readFileSync(join(here, '..', '..', 'SKILL.md'), 'utf8'));
+  const logged = block(7, 0).replace('out 7\n', 'out 7\n' + staleNote(rules, ['catchup', 'recap0']) + '\n');
+  assert.equal(lastRun(rotate(block(6, 0), logged)).stale, 'catchup (now recap0)');
+  assert.equal(lastRun(rotate(logged, block(8, 0))).stale, null, 'only the newest run counts');
 });
 
 test('one known log path per OS', () => {

@@ -90,7 +90,7 @@ test('classify retires a name whose Deprecations row says retired, with no repla
   const retiring = write(join(scratch, 'retiring', 'SKILL.md'), RULES.replace('\n\n## Current catalog', '\n| \x60gone\x60 | retired | 0.4.0 |\n\n## Current catalog'));
   const out = run(['classify', '--skill-md', retiring, '--installed', write(join(scratch, 'retire.txt'), 'gone\nkept\n')]);
   assert.equal(out.status, 1, out.stderr);
-  assert.deepEqual(out.json.stale, [{ name: 'gone', replacement: null, replacementInstalled: false }]);
+  assert.deepEqual(out.json.stale, [{ name: 'gone', replacement: null, replacementInstalled: null }], 'no replacement exists, so none is reported missing');
   assert.deepEqual(out.json.present, ['kept']);
   assert.deepEqual(out.json.unknown, []);
   const absent = run(['classify', '--skill-md', retiring, '--installed', write(join(scratch, 'retire-none.txt'), 'kept\n')]);
@@ -134,6 +134,17 @@ test('integrity is divergent-or-unknown after a full walk with no match, drafts 
   assert.equal(out.json.result, 'divergent-or-unknown');
   assert.deepEqual(out.json.walked.map((step) => step.tag + ':' + step.status), ['v3:differs', 'v2:differs', 'v1:differs', 'v0:absent']);
   assert.equal(integrity(installed('first\r\n'), lockOf(goodEntry)).json.result, 'divergent-or-unknown', 'bytes are compared, so a CRLF copy is not clean');
+});
+
+test('integrity reads a project lock, whose GitHub entry names its source without a URL', () => {
+  // skills-lock.json at a project root records a GitHub source as owner/repo and writes a sourceUrl only for git and gitlab.
+  const { sourceUrl, skillFolderHash, ...project } = goodEntry;
+  const out = integrity(installed('first\n'), lockOf({ ...project, ref: 'main', computedHash: 'f'.repeat(64) }));
+  assert.equal(out.status, 0, out.stdout + out.stderr);
+  assert.equal(out.json.result, 'clean');
+  const elsewhere = integrity(installed('first\n'), lockOf({ ...project, sourceType: 'git' }));
+  assert.equal(elsewhere.json.result, 'cannot-compare', 'only a GitHub entry may leave its URL out');
+  assert.match(elsewhere.json.reason, /source URL/);
 });
 
 test('integrity cannot compare a missing or foreign lock entry or a path outside a catalog skill folder', () => {

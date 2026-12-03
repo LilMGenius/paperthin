@@ -4,7 +4,8 @@
 // The job runs daily at the user's local 00:00, the day boundary on a round clock mark, so it runs once per calendar day,
 // and each adapter catches a missed midnight up at the next login or wake (StartWhenAvailable, Persistent=true, launchd's
 // own coalescing). Each run updates every global skill, then adds the latest release's catalog skills that are not
-// installed yet, since skills update never adds a skill shipped after the install. No dependencies; per-OS adapters below.
+// installed yet, since skills update never adds a skill shipped after the install. It removes nothing: a renamed or
+// retired name stays until re0-upgrade runs, and the log names it. No dependencies; per-OS adapters below.
 // Usage: node schedule.mjs install [--name <job>] [--home <dir>]
 //        node schedule.mjs status [--name <job>]
 //        node schedule.mjs run [--name <job>] [--home <dir>]
@@ -17,7 +18,7 @@ import { homedir, userInfo } from 'node:os';
 import { delimiter, dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { parseArgs } from 'node:util';
-import { readInstalled, readRules } from '../upgrade.mjs';
+import { classify, readInstalled, readRules } from '../upgrade.mjs';
 
 const USAGE = 'usage: node schedule.mjs install|status|run|uninstall [--name <job>] [--home <dir>]  (--home: install and run only)';
 const DEFAULT_NAME = 'paperthin-update';
@@ -148,6 +149,16 @@ export function namesToAdd(catalog, installed) {
   return catalog.some((name) => have.has(name)) ? catalog.filter((name) => !have.has(name)) : [];
 }
 
+// skills update warns about a skill deleted upstream, keeps it and still exits 0, and the job removes nothing, so a
+// renamed or retired name stays installed until re0-upgrade runs. The log line names each one, and status repeats it.
+const STALE = 'stale, kept until re0-upgrade retires them: ';
+
+export function staleNote(rules, installed) {
+  const { stale } = classify(rules, installed);
+  if (!stale.length) return null;
+  return STALE + stale.map(({ name, replacement }) => name + (replacement ? ' (now ' + replacement + ')' : ' (retired)')).join(', ');
+}
+
 const RUN_LINE = /^=== run (\S+)$/;
 const EXIT_LINE = /^=== exit (-?\d+) (\S+)$/;
 
@@ -167,7 +178,8 @@ export function lastRun(log) {
   if (!last) return null;
   const lines = last.trimEnd().split('\n');
   const exit = EXIT_LINE.exec(lines.at(-1));
-  return { started: RUN_LINE.exec(lines[0])[1], ended: exit ? exit[2] : null, exit: exit ? Number(exit[1]) : null };
+  const stale = lines.find((line) => line.startsWith(STALE));
+  return { started: RUN_LINE.exec(lines[0])[1], ended: exit ? exit[2] : null, exit: exit ? Number(exit[1]) : null, stale: stale ? stale.slice(STALE.length) : null };
 }
 
 export function logFile(platform, env, home, name) {
@@ -208,14 +220,14 @@ export function tagFromRedirect(location) {
   return tag ? decodeURIComponent(tag) : null;
 }
 
-async function latestCatalog() {
+async function latestRules() {
   const headers = { 'user-agent': 're0-upgrade-schedule' };
   const release = await fetch(LATEST, { headers, redirect: 'manual', signal: AbortSignal.timeout(30000) });
   const tag = tagFromRedirect(release.headers.get('location'));
   if (!tag) throw new Error('GET ' + LATEST + ' answered ' + release.status + ' with no release tag to follow');
   const raw = await fetch(CATALOG_AT(tag), { headers, signal: AbortSignal.timeout(30000) });
   if (raw.status !== 200) throw new Error('GET ' + CATALOG_AT(tag) + ' answered ' + raw.status);
-  return { tag, catalog: readRules(await raw.text()).catalog };
+  return { tag, rules: readRules(await raw.text()) };
 }
 
 async function runOnce({ name, home }) {
@@ -228,11 +240,14 @@ async function runOnce({ name, home }) {
     const update = npx(['-y', 'skills@latest', 'update', '-g', '-y'], home);
     note(tail(update.out) + (update.error ? '\n' + update.error : ''));
     if (update.status !== 0) throw new Error('skills update exited ' + update.status);
-    const { tag, catalog } = await latestCatalog();
+    const { tag, rules } = await latestRules();
+    const { catalog } = rules;
     const skillsDir = join(home || homedir(), '.agents', 'skills');
     const installed = existsSync(skillsDir) ? readInstalled(skillsDir) : [];
     const add = namesToAdd(catalog, installed);
     note('catalog of ' + tag + ': ' + catalog.length + ' skills; installed in ' + skillsDir + ': ' + installed.length + '; to add: ' + (add.length ? add.join(', ') : 'none'));
+    const stale = staleNote(rules, installed);
+    if (stale) note(stale);
     if (add.length) {
       const args = ['-y', 'skills@latest', 'add', UPSTREAM, '-g', '-y', ...add.flatMap((skill) => ['-s', skill])];
       note('$ npx ' + args.join(' '));
