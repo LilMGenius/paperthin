@@ -1,0 +1,142 @@
+#!/usr/bin/env node
+// Check that a restart's record ledger covers every item the old line's record stores hold, one row each, with a verdict from the closed set.
+// A ledger row is a Markdown table row of four cells: item, what it recorded, verdict, evidence. The item is `<store> #<n>`, or `<store> #<n>.<k>`
+// for the k-th part of item n kept on its own row (a review finding the author did not take), and may be link text.
+// Each --store runs its command at check time, never a typed count, and reads the numbers it prints: one per line, or a JSON array of numbers
+// or of objects with a `number` field. A listing that fails or prints anything else could not answer, so its store was not checked.
+// Usage: node record-ledger.mjs <ledger.md> --store <name>=<listing command> [--store ...]
+// Each listing command runs in the folder the check was started from, so start it in the checkout whose records the listing reads.
+// Exit codes, numbered as the restart handoff numbers its own: 0 every listed store has one row per item; 1 usage or an unreadable ledger;
+// 2 a row is missing, repeated, outside its listing, not written as an item, or carries a verdict outside the set or no evidence;
+// 75 a listing could not answer and nothing failed, so nothing passed (EX_TEMPFAIL, never 0).
+import { readFileSync, realpathSync } from 'node:fs';
+import { spawnSync } from 'node:child_process';
+import { fileURLToPath } from 'node:url';
+import { parseArgs } from 'node:util';
+
+const USAGE = 'usage: node record-ledger.mjs <ledger.md> --store <name>=<listing command> [--store ...]';
+export const VERDICTS = ['kept', 'designed out', 'other owner', 'dropped', 'missing'];
+export const SKIP = 75;
+const ITEM = /^(?:\[(.+)\]\([^)]*\)|(.+))$/;
+const ID = /^([A-Za-z][\w-]*) #(\d+)(?:\.(\d+))?$/;
+
+// Every table row whose first cell names an item, and as `unread` every row whose first cell holds a number in a shape the ledger does not take;
+// the rest of the file is free prose. A verdict may keep the backticks the skill prints it in.
+export function rows(text) {
+  const out = [];
+  const unread = [];
+  text.split(/\r?\n/).forEach((line, index) => {
+    if (!line.trim().startsWith('|')) return;
+    const cells = line.trim().replace(/^\|/, '').replace(/(?<!\\)\|$/, '').split(/(?<!\\)\|/).map((cell) => cell.trim());
+    const label = ITEM.exec(cells[0]);
+    const name = label ? (label[1] ?? label[2]).trim() : '';
+    const id = ID.exec(name);
+    if (!id) {
+      if (/#\s*\d/.test(name)) unread.push({ line: index + 1, name });
+      return;
+    }
+    if (cells.length > 2) cells[2] = cells[2].replace(/^`(.*)`$/, '$1');
+    out.push({ line: index + 1, store: id[1], n: Number(id[2]), part: id[3] === undefined ? null : Number(id[3]), name: id[0], cells });
+  });
+  out.unread = unread;
+  return out;
+}
+
+// What is wrong with the ledger against the listings that answered; an empty list is whole.
+export function problems(found, listed) {
+  const out = (found.unread ?? []).map((row) => `line ${row.line}: "${row.name}" is not an item; write it as <store> #<n> or <store> #<n>.<k>, the store one word`);
+  for (const row of found) {
+    if (row.cells.length !== 4) {
+      out.push(`line ${row.line}: the row has ${row.cells.length} cells; a ledger row takes 4 (item, what it recorded, verdict, evidence)`);
+      continue;
+    }
+    if (!VERDICTS.includes(row.cells[2])) out.push(`line ${row.line}: verdict "${row.cells[2]}" is outside ${VERDICTS.join(', ')}`);
+    if (!row.cells[3]) out.push(`line ${row.line}: ${row.name} names no evidence`);
+  }
+  for (const [store, numbers] of listed) {
+    const mine = found.filter((row) => row.store === store);
+    const count = new Map();
+    for (const row of mine) count.set(row.name, (count.get(row.name) ?? 0) + 1);
+    for (const n of numbers) {
+      const k = count.get(`${store} #${n}`) ?? 0;
+      if (k === 0) out.push(`${store} #${n} has no row`);
+    }
+    for (const [name, k] of count) if (k > 1) out.push(`${name} has ${k} rows`);
+    const held = new Set(numbers);
+    for (const row of mine) {
+      if (held.has(row.n)) continue;
+      out.push(row.part === null ? `${row.name} has a row, but the ${store} listing does not hold it` : `${row.name} has a row, but the ${store} listing does not hold #${row.n}`);
+    }
+  }
+  return out;
+}
+
+// The numbers a listing printed, or null when it printed something a listing does not.
+export function numbers(stdout) {
+  const text = stdout.trim();
+  if (!text) return [];
+  if (text.startsWith('[')) {
+    try {
+      const list = JSON.parse(text).map((item) => (typeof item === 'object' && item !== null ? item.number : item));
+      return list.every(Number.isInteger) ? list : null;
+    } catch {
+      return null;
+    }
+  }
+  const lines = text.split(/\r?\n/).map((line) => line.trim());
+  return lines.every((line) => /^\d+$/.test(line)) ? lines.map(Number) : null;
+}
+
+function listing(command) {
+  const run = spawnSync(command, { shell: true, encoding: 'utf8', timeout: 120000, windowsHide: true, maxBuffer: 1 << 26 });
+  if (run.error || run.status !== 0) return { reason: run.error ? run.error.message : `exit ${run.status ?? run.signal}: ${(run.stderr || run.stdout).trim().split(/\r?\n/)[0] ?? ''}` };
+  const list = numbers(run.stdout);
+  return list ? { list } : { reason: `printed something other than numbers: ${run.stdout.trim().split(/\r?\n/)[0].slice(0, 80)}` };
+}
+
+export function main(argv) {
+  let options;
+  try {
+    options = parseArgs({ args: argv, allowPositionals: true, options: { store: { type: 'string', multiple: true, default: [] } } });
+    if (options.positionals.length !== 1 || !options.values.store.length) throw new Error('give one ledger and at least one --store');
+    options.stores = options.values.store.map((entry) => {
+      const at = entry.indexOf('=');
+      const name = entry.slice(0, at).trim();
+      if (at < 0 || !/^[A-Za-z][\w-]*$/.test(name) || !entry.slice(at + 1).trim()) throw new Error(`--store takes <name>=<listing command>: ${entry}`);
+      return { name, command: entry.slice(at + 1) };
+    });
+  } catch (error) {
+    console.error(`${error.message}\n${USAGE}`);
+    return 1;
+  }
+  let text;
+  try {
+    text = readFileSync(options.positionals[0], 'utf8');
+  } catch (error) {
+    console.error(`cannot read the ledger: ${error.message}\n${USAGE}`);
+    return 1;
+  }
+  const found = rows(text);
+  const listed = new Map();
+  const skipped = [];
+  for (const store of options.stores) {
+    const answer = listing(store.command);
+    if (answer.list) listed.set(store.name, answer.list);
+    else skipped.push(`SKIP record-ledger: the ${store.name} listing could not answer (${answer.reason}), so nothing in it was checked`);
+  }
+  const bad = problems(found, listed);
+  for (const line of bad) console.error(`FAIL record-ledger: ${line}`);
+  for (const line of skipped) console.error(line);
+  if (bad.length) return 2;
+  if (skipped.length) return SKIP;
+  const tally = VERDICTS.map((verdict) => `${verdict} ${found.filter((row) => row.cells[2] === verdict).length}`).join(', ');
+  const unchecked = [...new Set(found.map((row) => row.store))].filter((store) => !listed.has(store)).map((store) => {
+    const k = found.filter((row) => row.store === store).length;
+    return `${store}: ${k} row${k === 1 ? '' : 's'} not checked against a listing`;
+  });
+  const items = [...listed].map(([store, list]) => `${store} ${list.length}`).join(' and ');
+  console.log(`PASS record-ledger: ${items} items, one row each; ${tally}${unchecked.length ? `; ${unchecked.join('; ')}` : ''}`);
+  return 0;
+}
+
+if (process.argv[1] && realpathSync(process.argv[1]) === realpathSync(fileURLToPath(import.meta.url))) process.exitCode = main(process.argv.slice(2));
