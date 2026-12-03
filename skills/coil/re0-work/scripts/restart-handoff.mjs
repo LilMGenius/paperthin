@@ -154,7 +154,9 @@ try {
       return lstatSync(path).isDirectory() ? ignored.filter(file => !file.endsWith('/') && under(file, name)) : [name];
     });
     if (names.length === 0) throw new Error(`Ledger path matched no files: ${pattern}`);
-    for (const name of names) {
+    for (const typed of names) {
+      // The checkout's own spelling, so a name typed in another case on a case-insensitive checkout meets the same checks.
+      const name = ignored.find(file => file === typed) ?? ignored.find(file => file.toLowerCase() === typed.toLowerCase()) ?? typed;
       const path = resolve(repo, name);
       if (!inside(repo, path) || !inside(repo, realpathSync(path)) || !lstatSync(path).isFile()) {
         throw new Error(`Ledger must be a regular file inside the checkout: ${name}`);

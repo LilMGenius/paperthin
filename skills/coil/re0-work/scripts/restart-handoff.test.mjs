@@ -137,6 +137,35 @@ test('an ignored store given no disposition is refused with exit 2 and nothing i
   assert.equal(existsSync(snap), false);
 });
 
+// Whether the temporary directory's filesystem matches names regardless of case, as Windows and macOS do by default.
+const probe = mkdtempSync(join(tmpdir(), 'restart-handoff-case-'));
+temps.push(probe);
+const caseInsensitive = existsSync(probe.toUpperCase()) && existsSync(probe.toLowerCase());
+
+test('a ledger under docs/ named in another case is still refused on a case-insensitive checkout', { skip: !caseInsensitive && 'the filesystem tells names apart by case' }, () => {
+  const f = fixture({ stores: true });
+  mkdirSync(join(f.repo, 'docs'));
+  writeFileSync(join(f.repo, 'docs', 'memo.local.md'), 'memo\n');
+  for (const name of ['Docs/memo.local.md', 'DOCS/*.local.md']) {
+    const run = cli('--repo', f.repo, '--prepared', f.prepared, '--snapshot-only', '--snapshot', join(f.root, 'snap'),
+      '--ledger', name, '--ledger', 'TODO.local.md', '--leave', 'notes=probe', '--leave', 'docs=probe', '--leave', 'node_modules=installed dependencies');
+    assert.equal(run.status, 2, `${name}: ${run.stderr}`);
+    assert.match(run.stderr, /FAIL: Ledger cannot be carried under docs\/: docs\/memo\.local\.md/);
+    assert.equal(run.stdout, '');
+  }
+});
+
+test('a ledger named in another case on a case-insensitive checkout is counted as carried in the inventory', { skip: !caseInsensitive && 'the filesystem tells names apart by case' }, () => {
+  const f = fixture({ stores: true });
+  const snap = join(f.root, 'snap');
+  const run = cli('--repo', f.repo, '--prepared', f.prepared, '--snapshot-only', '--snapshot', snap,
+    '--ledger', 'Notes/cycle/ROUNDS.md', '--leave', 'notes=probe', '--ledger', 'TODO.local.md', '--leave', 'node_modules=installed dependencies');
+  assert.equal(run.status, 0, run.stderr);
+  const inventory = readFileSync(join(snap, 'RESTART-INVENTORY.md'), 'utf8');
+  assert.match(inventory, /\| notes\/ \| carry \| 1 \|  \|/);
+  assert.match(inventory, /\| notes\/cycle\/ROUNDS\.md \| 15 \|/);
+});
+
 test('a leave without its reason is a usage error and exits 1', () => {
   const f = fixture({ stores: true });
   assert.equal(cli('--repo', f.repo, '--prepared', f.prepared, '--snapshot-only', '--leave', 'node_modules').status, 1);
