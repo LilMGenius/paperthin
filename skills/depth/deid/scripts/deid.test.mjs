@@ -451,6 +451,35 @@ test('rewrite applies the decision file to every past file, path and message, ke
   assert.match(text.out, /no ref was moved/);
 });
 
+test('rewrite gives each ref the id it holds for its lease and marks remote-tracking refs, so the hand move of step 9 goes through for branches and annotated tags', () => {
+  const { root } = leaked();
+  const origin = join(temp('deid-origin-'), 'origin.git');
+  git(tmpdir(), 'init', '-q', '--bare', origin);
+  git(root, 'remote', 'add', 'origin', origin);
+  git(root, 'push', '-q', 'origin', 'main', 'side', 'refs/tags/v1', 'refs/tags/light');
+  const run = cli('rewrite', root, '--needles', records('n.json', CLIENT), '--decisions', records('d.json', CLIENT_DECISIONS), '--json');
+  assert.equal(run.status, 0, run.out);
+  const { refs } = run.json();
+  assert.deepEqual(refs.map((r) => r.ref + ' ' + r.kind).sort(), ['refs/heads/main ref', 'refs/heads/side ref', 'refs/remotes/origin/main remote-tracking', 'refs/remotes/origin/side remote-tracking', 'refs/tags/light ref', 'refs/tags/v1 annotated tag']);
+  for (const r of refs) assert.equal(r.lease, git(root, 'rev-parse', r.ref), r.ref + ' leases on the id it holds');
+  const tag = refs.find((r) => r.kind === 'annotated tag');
+  assert.notEqual(tag.lease, tag.old, 'an annotated tag holds its tag object, not the commit');
+  const oldTag = git(root, 'cat-file', 'tag', tag.lease) + '\n';
+  for (const r of refs.filter((r) => r.kind === 'ref')) git(root, 'update-ref', r.ref, r.new, r.lease);
+  git(root, 'reset', '-q');
+  git(root, 'diff', '--cached', '--quiet');
+  const made = spawnSync('git', ['mktag'], { cwd: root, input: oldTag.replace(/^object \S+/, 'object ' + tag.new), encoding: 'utf8', env });
+  assert.equal(made.status, 0, made.stderr);
+  git(root, 'update-ref', tag.ref, made.stdout.trim(), tag.lease);
+  assert.equal(git(root, 'cat-file', 'tag', tag.ref) + '\n', oldTag.replace(/^object \S+/, 'object ' + tag.new), 'the remade tag keeps its tagger, date and message');
+  const tracked = (branch) => refs.find((r) => r.ref === 'refs/remotes/origin/' + branch).old;
+  git(root, 'push', '-q', ...['main', 'side'].map((b) => '--force-with-lease=refs/heads/' + b + ':' + tracked(b)), 'origin', 'main', 'side');
+  const leases = refs.filter((r) => r.ref.startsWith('refs/tags/')).map((r) => '--force-with-lease=' + r.ref + ':' + r.lease);
+  git(root, 'push', '-q', ...leases, 'origin', 'refs/tags/v1', 'refs/tags/light');
+  for (const r of refs.filter((r) => r.kind !== 'remote-tracking')) assert.equal(git(origin, 'rev-parse', r.ref), git(root, 'rev-parse', r.ref), r.ref + ' reached the remote');
+  for (const r of refs.filter((r) => r.kind === 'remote-tracking')) assert.equal(git(root, 'rev-parse', r.ref), r.new, r.ref + ' moved with its push');
+});
+
 test('rewrite leaves what no decision or encoding lets it change, names refs whose name or tag message still spells a needle, and exits 3', () => {
   const { root, at } = planted();
   const needles = records('n.json', OWNER);
@@ -471,6 +500,43 @@ test('rewrite leaves what no decision or encoding lets it change, names refs who
   assert.deepEqual(carried['refs/heads/client/<person.slug>'], ['person.slug']);
   assert.deepEqual(carried['refs/tags/v1'], ['person.name']);
   assert.doesNotMatch(cli('rewrite', root, '--needles', needles, '--decisions', decisions).out, /Jane|jane|José|corp-mail/);
+});
+
+test('an identity the rewrite keeps is residue apart from open hits: exit 4 once nothing else is left, and history advises rewrite only for what it can change', () => {
+  const root = tree({ 'a.txt': 'start\n' });
+  git(root, 'init', '-q');
+  git(root, 'add', '.');
+  git(root, 'commit', '-q', '-m', 'chore: start');
+  writeFileSync(join(root, 'a.txt'), 'owner Jane Roe\n');
+  git(root, ...AS_OWNER, 'commit', '-q', '-am', 'feat: add owner');
+  const owned = git(root, 'rev-parse', 'HEAD');
+  git(root, ...AS_OWNER, 'tag', '-a', 'v1', '-m', 'release');
+  const needles = records('n.json', CLIENT);
+  const decisions = records('d.json', CLIENT_DECISIONS);
+  assert.equal(cli('history', root, '--needles', needles, '--decisions', decisions).status, 3, 'the past file is open until the rewrite');
+  const run = cli('rewrite', root, '--needles', needles, '--decisions', decisions, '--json');
+  assert.equal(run.status, 4, run.out);
+  const { map, check, refs } = run.json();
+  assert.deepEqual(check.open, []);
+  assert.deepEqual(check.residue, ['person.name', 'person.email']);
+  assert.deepEqual(check.needles.map((e) => e.identities), [[map[owned]], [map[owned]]], 'the report names the residue per commit');
+  const tag = refs.find((r) => r.ref === 'refs/tags/v1');
+  assert.deepEqual([tag.carries, tag.tagger], [[], ['person.name', 'person.email']], 'a tagger is identity residue, not a name or message to reword');
+  git(root, 'update-ref', 'refs/heads/main', map[owned], owned);
+  const remade = spawnSync('git', ['mktag'], { cwd: root, input: (git(root, 'cat-file', 'tag', tag.lease) + '\n').replace(/^object \S+/, 'object ' + tag.new), encoding: 'utf8', env });
+  git(root, 'update-ref', 'refs/tags/v1', remade.stdout.trim(), tag.lease);
+  const after = cli('history', root, '--needles', needles, '--decisions', decisions);
+  assert.equal(after.status, 4, after.out);
+  assert.match(after.out, /identity [0-9a-f]{12}/);
+  assert.match(after.out, /tagger refs\/tags\/v1/);
+  assert.match(after.out, /keeps authorship/);
+  assert.doesNotMatch(after.out, /deid\.mjs rewrite/, 'rewrite cannot change an identity, so it is not advised');
+  assert.doesNotMatch(after.out, /Jane|jane|corp-mail/);
+  git(root, 'branch', 'for/jane-roe');
+  const named = cli('history', root, '--needles', needles, '--decisions', decisions);
+  assert.equal(named.status, 3, 'a ref name stays open until the repository\'s owner renames it');
+  assert.match(named.out, /rename/);
+  assert.doesNotMatch(named.out, /deid\.mjs rewrite/);
 });
 
 test('rewrite over a range reads every object its commits reach, keeps --not with the revisions after it, and refuses a shallow clone', () => {
@@ -561,14 +627,16 @@ test('rewrite signs again only the rewritten commits the repository user committ
   const mine = git(root, 'rev-parse', 'HEAD');
   writeFileSync(join(root, 'b.txt'), 'b\n');
   git(root, 'add', '.');
-  gitAs(root, bob, 'commit', '-q', '-m', 'feat: theirs');
+  gitAs(root, bob, 'commit', '-q', '-S', '-m', 'feat: theirs');
   const theirs = git(root, 'rev-parse', 'HEAD');
   const needles = records('n.json', [{ label: 'person.name', value: 'Jane Roe' }]);
   const decisions = records('d.json', [{ needle: 'person.name', replace: 'the operator' }]);
   const run = cli('rewrite', root, '--needles', needles, '--decisions', decisions, '--json');
   assert.equal(run.status, 0, run.out);
-  const { map, signing } = run.json();
+  const { map, signing, unsigned } = run.json();
   assert.equal(signing, 'signed');
+  assert.equal(unsigned, 1, 'the one signed commit someone else committed is counted as coming back unsigned');
+  assert.match(cli('rewrite', root, '--needles', needles, '--decisions', decisions).out, /1 signed commit\(s\) .* come back unsigned/);
   assert.equal(map[start], start);
   assert.equal(git(root, 'log', '-1', '--format=%G?', map[mine]), 'G', 'the user committed it, so it is signed again');
   assert.equal(git(root, 'log', '-1', '--format=%G?', map[theirs]), 'N', 'Bob committed it, so no signature claims it as ours');
@@ -580,6 +648,26 @@ test('rewrite signs again only the rewritten commits the repository user committ
   assert.equal(refused.status, 2);
   assert.match(refused.out, /user\.signingkey/);
   assert.equal(git(root, 'count-objects', '-v'), objects, 'nothing was written');
+});
+
+test('rewrite signs again only a commit that carried a signature, so a user who never signs needs no key', () => {
+  const root = tree({ 'a.txt': 'start\n' });
+  git(root, 'init', '-q');
+  git(root, 'config', 'user.email', 'me@example.com');
+  git(root, 'config', 'user.name', 'Me');
+  const me = { GIT_COMMITTER_NAME: 'Me', GIT_COMMITTER_EMAIL: 'me@example.com', GIT_AUTHOR_NAME: 'Me', GIT_AUTHOR_EMAIL: 'me@example.com' };
+  git(root, 'add', '.');
+  gitAs(root, me, 'commit', '-q', '-m', 'chore: start');
+  writeFileSync(join(root, 'a.txt'), 'Jane Roe\n');
+  gitAs(root, me, 'commit', '-q', '-am', 'feat: mine');
+  const mine = git(root, 'rev-parse', 'HEAD');
+  const run = cli('rewrite', root, '--needles', records('n.json', [{ label: 'person.name', value: 'Jane Roe' }]), '--decisions', records('d.json', [{ needle: 'person.name', replace: 'the operator' }]), '--json');
+  assert.equal(run.status, 0, run.out);
+  const { map, signing, unsigned } = run.json();
+  assert.deepEqual([signing, unsigned], ['not needed', 0]);
+  assert.notEqual(map[mine], mine);
+  assert.equal(git(root, 'log', '-1', '--format=%G?', map[mine]), 'N', 'an unsigned commit stays unsigned');
+  assert.deepEqual(identities(root, map[mine]), identities(root, mine));
 });
 
 test('stale lists every ref, worktree, reflog and citation still on an old id, --write fixes the citations, and it exits 0 once nothing holds one', () => {
