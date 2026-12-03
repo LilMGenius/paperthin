@@ -109,10 +109,62 @@ test('a listing given as JSON objects with a number field is read', () => {
   assert.equal(result.status, 0, result.stderr);
 });
 
-test('rows of a store with no listing are verdict-checked and named as unchecked on the pass line', () => {
-  const result = run(ledger([...whole, row('retro #1', 'other owner', 'the release checklist')]), ...stores);
+test('rows of a store declared hand-numbered are verdict-checked and named as unchecked on the pass line', () => {
+  const result = run(ledger([...whole, row('retro #1', 'other owner', 'the release checklist')]), ...stores, '--hand', 'retro');
   assert.equal(result.status, 0, result.stderr);
-  assert.match(result.stdout, /retro: 1 row not checked against a listing/);
+  assert.match(result.stdout, /retro: 1 row numbered by hand, not checked against a listing/);
+});
+
+test('rows of a store given neither a listing nor a hand-numbered declaration fail, so a forgotten listing never passes', () => {
+  const result = run(ledger([...whole, row('ci #7', 'dropped', 'a flaky runner, since replaced')]), ...stores);
+  assert.equal(result.status, 2);
+  assert.match(result.stderr, /FAIL record-ledger: ci: 1 row names a store given no --store listing and no --hand declaration/);
+});
+
+test('a ledger of hand-numbered stores alone is checked for verdict and evidence', () => {
+  assert.equal(run(ledger([row('retro #1', 'other owner', 'the release checklist')]), '--hand', 'retro').status, 0);
+  const bad = run(ledger([row('retro #1', 'probably fine')]), '--hand', 'retro');
+  assert.equal(bad.status, 2);
+  assert.match(bad.stderr, /verdict "probably fine" is outside/);
+});
+
+test('a listing that prints nothing could not answer, unless --empty declares that store empty', () => {
+  const quiet = run(ledger(whole.filter((line) => !line.includes('| issue #'))), '--store', `issue=${listing('')}`, '--store', `pr=${listing('[3]')}`);
+  assert.equal(quiet.status, 75);
+  assert.match(quiet.stderr, /SKIP record-ledger: the issue listing could not answer \(printed no item; pass --empty issue when the store holds none\)/);
+  const declared = run(ledger(whole.filter((line) => !line.includes('| issue #'))), '--store', `issue=${listing('')}`, '--store', `pr=${listing('[3]')}`, '--empty', 'issue');
+  assert.equal(declared.status, 0, declared.stderr);
+  assert.match(declared.stdout, /issue 0 and pr 1 items/);
+});
+
+test('a missing row whose evidence starts luck: is counted apart on the pass line', () => {
+  const lucky = row('issue #2', 'missing', 'luck: the loader fix arrived in a copied file with no test; owner: client');
+  const result = run(ledger([whole[0], lucky, ...whole.slice(2)]), ...stores);
+  assert.equal(result.status, 0, result.stderr);
+  assert.match(result.stdout, /missing 1 \(luck 1\)/);
+});
+
+test('a luck: row under any verdict but missing fails, and so does one that names nothing after the mark', () => {
+  const kept = run(ledger([row('issue #1', 'kept', 'luck: copied with no test'), ...whole.slice(1)]), ...stores);
+  assert.equal(kept.status, 2);
+  assert.match(kept.stderr, /line \d+: issue #1 holds by luck, so its verdict stays missing until a test guards it/);
+  const bare = run(ledger([whole[0], row('issue #2', 'missing', 'luck:'), ...whole.slice(2)]), ...stores);
+  assert.equal(bare.status, 2);
+  assert.match(bare.stderr, /line \d+: issue #2 names no evidence/);
+});
+
+test('a luck mark written in backticks, as the skill prints it, is still a luck mark', () => {
+  const kept = run(ledger([row('issue #1', 'kept', '`luck:` copied with no test'), ...whole.slice(1)]), ...stores);
+  assert.equal(kept.status, 2);
+  assert.match(kept.stderr, /issue #1 holds by luck/);
+  const counted = run(ledger([whole[0], row('issue #2', 'missing', '`luck:` copied with no test; owner: client'), ...whole.slice(2)]), ...stores);
+  assert.equal(counted.status, 0, counted.stderr);
+  assert.match(counted.stdout, /missing 1 \(luck 1\)/);
+});
+
+test('a store given both a listing and a hand-numbered declaration, or declared empty with no listing, is a usage error', () => {
+  assert.equal(run(ledger(whole), ...stores, '--hand', 'issue').status, 1);
+  assert.equal(run(ledger(whole), ...stores, '--empty', 'retro').status, 1);
 });
 
 test('a verdict written in backticks, as the skill prints it, still reads as that verdict', () => {
@@ -136,7 +188,7 @@ test('the listing runs in the folder the check was started from', () => {
   assert.equal(result.status, 0, result.stderr);
 });
 
-test('usage errors exit 1, as in the restart handoff: no store, a malformed store, an unreadable ledger', () => {
+test('usage errors exit 1, as in the restart handoff: no store or hand declaration, a malformed store, an unreadable ledger', () => {
   assert.equal(run(ledger(whole)).status, 1);
   assert.equal(run(ledger(whole), '--store', 'issue').status, 1);
   assert.equal(run(join(root, 'absent.md'), ...stores).status, 1);
