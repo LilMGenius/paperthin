@@ -4,7 +4,7 @@
 // session-start notice older releases wired into agent configs (wiring). Each reads and reports; none edits a file, and the
 // skill prints the plan and asks.
 // Usage: node upgrade.mjs classify --skill-md <re0-upgrade SKILL.md> --installed <skills-dir | names-file>
-//        node upgrade.mjs integrity --installed-file <SKILL.md> --skill <name> --lock <.skill-lock.json>
+//        node upgrade.mjs integrity --installed-file <SKILL.md> --skill <name> --lock <.skill-lock.json | skills-lock.json>
 //                                   (--releases-json <file> | --fetch) [--raw-dir <dir>]
 //        node upgrade.mjs wiring [--home <dir>]
 // Exit codes: 0 nothing stale or missing, clean, or no old wiring; 1 something stale or missing, not clean, or old wiring
@@ -15,7 +15,7 @@ import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { parseArgs } from 'node:util';
 
-const USAGE = 'usage: node upgrade.mjs classify --skill-md <SKILL.md> --installed <skills-dir | names-file>\n       node upgrade.mjs integrity --installed-file <SKILL.md> --skill <name> --lock <.skill-lock.json> (--releases-json <file> | --fetch) [--raw-dir <dir>]\n       node upgrade.mjs wiring [--home <dir>]';
+const USAGE = 'usage: node upgrade.mjs classify --skill-md <SKILL.md> --installed <skills-dir | names-file>\n       node upgrade.mjs integrity --installed-file <SKILL.md> --skill <name> --lock <.skill-lock.json | skills-lock.json> (--releases-json <file> | --fetch) [--raw-dir <dir>]\n       node upgrade.mjs wiring [--home <dir>]';
 const UPSTREAM = 'LilMGenius/paperthin';
 const SOURCE_URL = /^https:\/\/github\.com\/lilmgenius\/paperthin(?:\.git)?\/?$/i;
 const RELEASES = 'https://api.github.com/repos/' + UPSTREAM + '/releases';
@@ -92,10 +92,14 @@ export function readInstalled(path) {
 }
 
 // stale: a deprecated name; missing: a current name not installed; present: current and installed; unknown: neither.
-// An installed replacement is present, so only its stale name is retired and the replacement is never added again.
+// An installed replacement is present, so only its stale name is retired and the replacement is never added again. A
+// retired name has no replacement, so whether one is installed is null rather than false.
 export function classify(rules, installed) {
   const have = new Set(installed);
-  const stale = rules.renames.filter(([from]) => have.has(from)).map(([from]) => ({ name: from, replacement: rules.finals.get(from), replacementInstalled: have.has(rules.finals.get(from)) }));
+  const stale = rules.renames.filter(([from]) => have.has(from)).map(([from]) => {
+    const replacement = rules.finals.get(from);
+    return { name: from, replacement, replacementInstalled: replacement === null ? null : have.has(replacement) };
+  });
   const known = new Set([...rules.catalog, ...rules.finals.keys()]);
   return {
     stale,
@@ -107,12 +111,15 @@ export function classify(rules, installed) {
 
 const cannot = (skill, reason, extra = {}) => ({ skill, result: 'cannot-compare', reason, ...extra });
 
-// The lock is a lookup hint: its source must be the pinned upstream and its path one catalog skill folder's SKILL.md.
+// The lock is a lookup hint: its source must be the pinned upstream and its path one catalog skill folder's SKILL.md. The
+// global lock records the source URL; a project's skills-lock.json writes none for a GitHub source, whose owner/repo
+// source then names the upstream alone.
 export function lockPath(lock, skill) {
   const entry = lock?.skills?.[skill];
   if (!entry || typeof entry !== 'object') return { reason: 'the lock has no entry for ' + skill };
   if (String(entry.source).toLowerCase() !== UPSTREAM.toLowerCase()) return { reason: 'the lock source is ' + JSON.stringify(entry.source) + ', not ' + UPSTREAM };
-  if (!SOURCE_URL.test(String(entry.sourceUrl))) return { reason: 'the lock source URL is ' + JSON.stringify(entry.sourceUrl) + ', not https://github.com/' + UPSTREAM + '.git' };
+  const githubByName = entry.sourceUrl === undefined && entry.sourceType === 'github';
+  if (!githubByName && !SOURCE_URL.test(String(entry.sourceUrl))) return { reason: 'the lock source URL is ' + JSON.stringify(entry.sourceUrl) + ', not https://github.com/' + UPSTREAM + '.git' };
   const path = entry.skillPath;
   if (typeof path !== 'string' || /\\|^\/|^[A-Za-z]:/.test(path)) return { reason: 'the lock skill path ' + JSON.stringify(path) + ' is absolute or not a forward-slash path' };
   const parts = path.split('/');
