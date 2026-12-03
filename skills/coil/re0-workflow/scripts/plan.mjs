@@ -8,7 +8,8 @@
 // A checked run adds record: [{skill} | {write} | {commit}], each skill call, file write and commit in the order the run's own artifacts show them.
 // A run in a repository adds base, the commit HEAD named before its first step; the check then reads the commits after it with git
 // in the repository --repo names, or the working directory without it, so they are compared with the version history rather than taken from the report.
-// A report of a run another planner planned, re-encoded in this shape, adds foreign_plan naming that planner: its plan rules then come back as notes.
+// A report of a run another planner planned, re-encoded in this shape, adds foreign_plan naming that planner: its plan rules,
+// and the order rule's skipped predecessor, then come back as notes.
 // Usage: <plan json> | node plan.mjs [-] [--report | --record] [--repo <repository>] [--json]
 // Exit codes: 0 every invariant holds; 1 one or more broken, each named; 2 usage error, invalid JSON, or a base git cannot read.
 import { spawnSync } from 'node:child_process';
@@ -61,7 +62,7 @@ const RULES = [
   ['outside', 'a delivered judgment with no later sip and no single outside read, both, or a read with no judgment or serving another requirement'],
   ['judgment', 'a delivered judgment that writes'],
   ['outcome', 'an outcome missing, unknown, without a result, or not fitting its type, unverified included, which only a skill or session step takes (--report)'],
-  ['order', 'a step that ran after a stop, after a skipped predecessor, or a second stop (--report)'],
+  ['order', 'a step that ran after a stop, after a skipped predecessor (a note on a foreign plan), or a second stop (--report)'],
   ['approval', 'a run write or commit (vcs) without approval, or anything started under order-only or pending (--report)'],
   ['status', 'a requirement status the outcomes do not back, a requirement served by an unverified step included (--report)'],
   ['stop-reached', 'a stop claimed reached while anything waits, stopped, is unverified or is unmet (--report)'],
@@ -84,8 +85,9 @@ const LEFT = [
   'with a base, every commit after it counts as the run\'s, another author\'s in a shared working tree included',
 ];
 const EVENTS = ['skill', 'write', 'commit'];
-// What a report with foreign_plan sets apart: every plan rule but shape, since the run followed a plan this skill did not build.
-const NOTE = 'note(s) on where that plan departs from this skill\'s plan rules, for the reader to weigh and no fault of the run';
+// What a report with foreign_plan sets apart: every plan rule but shape, and the order rule's skipped predecessor, since the run
+// followed a plan this skill did not build.
+const NOTE = 'note(s) on where that plan departs from this skill\'s plan rules, for the router to weigh: no fault of the run, and not for the person unless one bears on a requirement\'s status';
 
 export class InputError extends Error {}
 
@@ -367,7 +369,8 @@ export function checkReport(plan, history) {
     if (!can(s, 'user-handoff') && ['returned', 'handed-off'].includes(s.outcome)) add('outcome', where, 'outcome ' + s.outcome + ' belongs to a user-handoff');
     if (PASSED.includes(s.outcome)) {
       for (const p of Array.isArray(s.predecessors) ? s.predecessors : []) if (stopped.has(byId.get(p)?.outcome)) add('order', where, 'ran after ' + p + ', where the run had stopped');
-      if (!(s.added === 'sip' && tasting(s))) for (const p of Array.isArray(s.predecessors) ? s.predecessors : []) if (byId.get(p)?.outcome === 'skipped' && byId.get(p).added === undefined) add('order', where, 'ran though its predecessor ' + p + ' was skipped; a dependent of a skip is skipped too');
+      // A dependent of a skip is skipped too, a rule of this skill's plans: a foreign plan's "after" need not mean "needs the output of".
+      if (!(s.added === 'sip' && tasting(s))) for (const p of Array.isArray(s.predecessors) ? s.predecessors : []) if (byId.get(p)?.outcome === 'skipped' && byId.get(p).added === undefined) problems.push({ rule: 'order', where, message: 'ran though its predecessor ' + p + ' was skipped; a dependent of a skip is skipped too', ...(foreign ? { note: true } : {}) });
     }
   }
   const stops = steps.filter((s) => s.outcome === 'handed-off' || s.outcome === 'failed');
@@ -567,7 +570,7 @@ export function main(argv, stdin, interactive = false, log = readHistory) {
     throw error;
   }
   if (values.help) {
-    console.log(USAGE + '\n\nRules (rule: what it fails):\n' + RULES.map(([rule, text]) => '  ' + rule + ': ' + text).join('\n') + '\n\nLeft to judgment (--record decides none of these):\n' + LEFT.map((text) => '  ' + text).join('\n'));
+    console.log(USAGE + '\n\nRules (rule: what it fails):\n' + RULES.map(([rule, text]) => '  ' + rule + ': ' + text).join('\n') + '\n\nA report with foreign_plan gets every plan rule but shape, and order\'s skipped predecessor, back as ' + NOTE + '.\n\nLeft to judgment (--record decides none of these):\n' + LEFT.map((text) => '  ' + text).join('\n'));
     return 0;
   }
   if (positionals.length > 1 || (positionals.length === 1 && positionals[0] !== '-')) {

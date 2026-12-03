@@ -260,6 +260,8 @@ test('help: --help lists what the record check leaves to judgment beside the rul
   assert.equal(help.status, 0);
   assert.match(help.stdout, /Left to judgment/);
   for (const limit of [/step whose call came last/, /after the closing sip/, /wrote nothing/, /paths/, /session step/]) assert.match(help.stdout, limit);
+  // A router reading --help for what decides a foreign plan's report finds which findings come back as notes.
+  assert.match(help.stdout, /foreign_plan.*every plan rule but shape/);
 });
 
 test('shape: a plan without its understood-as line fails', () => {
@@ -594,6 +596,34 @@ test('foreign plan: plan-rule findings on a plan this skill did not build are no
   const text = spawnSync(process.execPath, [script, '--record'], { input: JSON.stringify(foreign()), encoding: 'utf8' });
   assert.match(text.stdout, /the host planner/);
   assert.match(text.stdout, /holds/);
+});
+
+// The foreign planner ran skill-d "after" a conditional step that was skipped: its "after" is no need of that step's output.
+const afterSkip = (p) => {
+  Object.assign(at(p, 's2'), { type: ['invoke-model-skill', 'skip'], reason: 'runs only when s1 reports moved pages', outcome: 'skipped', result: 's1 reported none' });
+  p.steps.splice(2, 0, step('s6', 'skill-d', ['s2'], ['r2'], { outcome: 'ran', result: 'done' }));
+  at(p, 's3').predecessors = ['s6'];
+  p.record = p.record.map((e) => (e.skill === 'skill-b' ? { skill: 'skill-d' } : e));
+};
+
+test('foreign plan: a step run after a skipped predecessor is a note, since a foreign "after" is no dependency of this skill\'s', () => {
+  const own = foreign();
+  afterSkip(own);
+  delete own.foreign_plan;
+  assert.ok(cli(own, '--record').rules.includes('order'));
+  const p = foreign();
+  afterSkip(p);
+  const run = spawnSync(process.execPath, [script, '--json', '--record'], { input: JSON.stringify(p), encoding: 'utf8' });
+  assert.equal(run.status, 0, run.stdout);
+  assert.ok(JSON.parse(run.stdout).notes.some((n) => n.rule === 'order' && n.where === 's6'));
+  // A step that ran after the stop is still the run's own fault.
+  assert.ok(cli({ ...p, steps: [...p.steps, step('s7', 'skill-e', ['s4'], ['r3'], { outcome: 'ran', result: 'done' })] }, '--report').rules.includes('order'));
+});
+
+test('foreign plan: the notes are the router\'s to weigh, never passed to the person unless one bears on a requirement\'s status', () => {
+  const text = spawnSync(process.execPath, [script, '--record'], { input: JSON.stringify(foreign()), encoding: 'utf8' });
+  assert.match(text.stdout, /for the router to weigh/);
+  assert.match(text.stdout, /unless one bears on a requirement's status/);
 });
 
 test('foreign plan: a run fault still fails, a malformed report still fails, and a plan this skill shows is never foreign', () => {
