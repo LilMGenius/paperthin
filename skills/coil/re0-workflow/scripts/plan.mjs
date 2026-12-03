@@ -7,15 +7,17 @@
 // and stop. A no-match or a cycle is reported to the human and never checked here. A report adds approval, stop_reached, outcome and result per step, status and reason per requirement.
 // A checked run adds record: [{skill} | {write} | {commit}], each skill call, file write and commit in the order the run's own artifacts show them.
 // A run in a repository adds base, the commit HEAD named before its first step; the check then reads the commits after it with git
-// from the working directory, so they are compared with the version history rather than taken from the report.
-// Usage: <plan json> | node plan.mjs [-] [--report | --record] [--json]
+// in the repository --repo names, or the working directory without it, so they are compared with the version history rather than taken from the report.
+// A report of a run another planner planned, re-encoded in this shape, adds foreign_plan naming that planner: its plan rules then come back as notes.
+// Usage: <plan json> | node plan.mjs [-] [--report | --record] [--repo <repository>] [--json]
 // Exit codes: 0 every invariant holds; 1 one or more broken, each named; 2 usage error, invalid JSON, or a base git cannot read.
 import { spawnSync } from 'node:child_process';
 import { readFileSync, realpathSync } from 'node:fs';
+import { resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { parseArgs } from 'node:util';
 
-const USAGE = 'usage: <plan json> | node plan.mjs [-] [--report | --record] [--json]';
+const USAGE = 'usage: <plan json> | node plan.mjs [-] [--report | --record] [--repo <repository>] [--json]';
 
 const COST = { skip: 'none', 'user-handoff': 'human', 'invoke-model-skill': 'run', 'session-step': 'run' };
 const TYPES = Object.keys(COST);
@@ -27,8 +29,11 @@ const READBACKS = ['applied', 'single-named-step', 'missing'];
 // When the suite's checker is missing, an installed reviewer takes its place.
 const ADDED = { sip: new Set(['sip']), 'outside-read': new Set(['shower', 'factchk', 'mandela']) };
 const SELF = new Set(['re0-workflow', 'paperthin']);
-const OUTCOMES = ['ran', 'returned', 'skipped', 'handed-off', 'waiting', 'failed'];
-const STATUSES = ['served', 'handed-off', 'waiting', 'skipped', 'unmet'];
+// unverified: a run step whose session log is out of reach, so only a summary or an earlier report says it ran.
+const OUTCOMES = ['ran', 'returned', 'unverified', 'skipped', 'handed-off', 'waiting', 'failed'];
+const STATUSES = ['served', 'unverified', 'handed-off', 'waiting', 'skipped', 'unmet'];
+// The outcomes of a step that went past its start without stopping the run.
+const PASSED = ['ran', 'returned', 'unverified'];
 const APPROVALS = ['approved', 'not-needed', 'order-only', 'pending'];
 
 // Every rule the check decides, printed by --help so the skill points here rather than restating them.
@@ -55,15 +60,15 @@ const RULES = [
   ['sip', 'a stretch that writes without exactly one closing sip as its last step after every write, or an added sip where nothing is written'],
   ['outside', 'a delivered judgment with no later sip and no single outside read, both, or a read with no judgment or serving another requirement'],
   ['judgment', 'a delivered judgment that writes'],
-  ['outcome', 'an outcome missing, unknown, without a result, or not fitting its type (--report)'],
+  ['outcome', 'an outcome missing, unknown, without a result, or not fitting its type, unverified included, which only a skill or session step takes (--report)'],
   ['order', 'a step that ran after a stop, after a skipped predecessor, or a second stop (--report)'],
   ['approval', 'a run write or commit (vcs) without approval, or anything started under order-only or pending (--report)'],
-  ['status', 'a requirement status the outcomes do not back (--report)'],
-  ['stop-reached', 'a stop claimed reached while anything waits, stopped or is unmet (--report)'],
+  ['status', 'a requirement status the outcomes do not back, a requirement served by an unverified step included (--report)'],
+  ['stop-reached', 'a stop claimed reached while anything waits, stopped, is unverified or is unmet (--report)'],
   ['assigned', 'a step whose place in the record holds a call of another skill than the one it was assigned (--record)'],
   ['run-order', 'a step called before a step the shown order runs first, its predecessor included (--record)'],
   ['unrecorded', 'a skill step reported ran or failed whose call the record does not show (--record)'],
-  ['not-run', 'a step the session did not run (skipped, waiting, or a handoff the human acts on) whose skill the record shows it called (--record)'],
+  ['not-run', 'a step the session did not run (skipped, waiting, or a handoff the human acts on), or one reported unverified, whose skill the record shows it called (--record)'],
   ['unplanned', 'a call no step accounts for, nor a member of the step whose call came before it (--record)'],
   ['write', 'a file written while no step that writes was running (--record)'],
   ['commit', 'a commit made while no step that commits (vcs) was running, or a step that commits with none (--record); with a base and no record, commits after it with no step that commits run, or a step that commits run with none (--report)'],
@@ -79,6 +84,8 @@ const LEFT = [
   'with a base, every commit after it counts as the run\'s, another author\'s in a shared working tree included',
 ];
 const EVENTS = ['skill', 'write', 'commit'];
+// What a report with foreign_plan sets apart: every plan rule but shape, since the run followed a plan this skill did not build.
+const NOTE = 'note(s) on where that plan departs from this skill\'s plan rules, for the reader to weigh and no fault of the run';
 
 export class InputError extends Error {}
 
@@ -326,28 +333,39 @@ export function checkPlan(plan) {
   return problems;
 }
 
+// A plan this skill shows is its own: foreign_plan marks only a report of a run another planner planned.
+export function checkShown(plan) {
+  const problems = checkPlan(plan);
+  if (isObject(plan) && plan.foreign_plan !== undefined) problems.push({ rule: 'shape', where: 'foreign_plan', message: 'a plan this skill shows is its own; foreign_plan marks only a report of a run another planner planned' });
+  return problems;
+}
+
 // A base is a revision git reads, never an option it would parse.
 const revision = (base) => filled(base) && !base.trim().startsWith('-');
 
 export function checkReport(plan, history) {
-  const problems = checkPlan(plan);
+  // A re-encoded plan another planner built breaks this skill's plan rules without the run being at fault, so those come back as notes.
+  const foreign = isObject(plan) && plan.foreign_plan !== undefined;
+  const problems = checkPlan(plan).map((p) => (foreign && p.rule !== 'shape' ? { ...p, note: true } : p));
+  if (foreign && !filled(plan.foreign_plan)) problems.push({ rule: 'shape', where: 'foreign_plan', message: 'foreign_plan names who built the plan the run followed' });
   if (!isObject(plan) || !Array.isArray(plan.steps) || !Array.isArray(plan.requirements) || (plan.reject !== undefined && plan.reject !== null)) return problems;
   const add = (rule, where, message) => problems.push({ rule, where, message });
   if (plan.base !== undefined && !revision(plan.base)) add('shape', 'base', 'base must name the commit HEAD named before the run\'s first step, as a revision and never an option');
   const steps = plan.steps.filter(isObject);
   const byId = new Map(steps.map((s) => [s.id, s]));
   const stopped = new Set(['waiting', 'handed-off', 'failed']);
-  const started = steps.filter((s) => ['ran', 'returned', 'failed', 'handed-off'].includes(s.outcome));
+  const started = steps.filter((s) => [...PASSED, 'failed', 'handed-off'].includes(s.outcome));
   // A closing sip still runs when any write in its stretch ran, so a write skipped at run time takes nothing from it.
-  const tasting = (sip) => covered(steps, sip).some((w) => ['ran', 'returned'].includes(w.outcome));
+  const tasting = (sip) => covered(steps, sip).some((w) => PASSED.includes(w.outcome));
   for (const s of steps) {
     const where = String(s.id);
     if (!OUTCOMES.includes(s.outcome)) add('outcome', where, 'outcome must be one of ' + OUTCOMES.join(', '));
     else if (s.outcome !== 'waiting' && !filled(s.result)) add('outcome', where, 'outcome ' + s.outcome + ' records no result or reason');
     if (only(s, 'skip') && s.outcome !== 'skipped') add('outcome', where, 'is typed skip but its outcome is ' + s.outcome);
     if (!runs(s) && s.outcome === 'ran') add('outcome', where, 'only a skill step or a session step runs; a handoff whose result came back is returned');
+    if (!runs(s) && s.outcome === 'unverified') add('outcome', where, 'only a skill step or a session step goes unverified; a handoff\'s result is the human\'s to bring back');
     if (!can(s, 'user-handoff') && ['returned', 'handed-off'].includes(s.outcome)) add('outcome', where, 'outcome ' + s.outcome + ' belongs to a user-handoff');
-    if (['ran', 'returned'].includes(s.outcome)) {
+    if (PASSED.includes(s.outcome)) {
       for (const p of Array.isArray(s.predecessors) ? s.predecessors : []) if (stopped.has(byId.get(p)?.outcome)) add('order', where, 'ran after ' + p + ', where the run had stopped');
       if (!(s.added === 'sip' && tasting(s))) for (const p of Array.isArray(s.predecessors) ? s.predecessors : []) if (byId.get(p)?.outcome === 'skipped' && byId.get(p).added === undefined) add('order', where, 'ran though its predecessor ' + p + ' was skipped; a dependent of a skip is skipped too');
     }
@@ -356,7 +374,7 @@ export function checkReport(plan, history) {
   if (stops.length > 1) add('order', 'steps', 'the run stops at the first handoff or failure, but ' + stops.map((s) => s.id).join(', ') + ' all stopped it');
   // Nothing after the stop runs; a skip from a broken precondition is not a stop.
   if (stops.length) {
-    const after = steps.slice(steps.indexOf(stops[0]) + 1).filter((s) => ['ran', 'returned'].includes(s.outcome));
+    const after = steps.slice(steps.indexOf(stops[0]) + 1).filter((s) => PASSED.includes(s.outcome));
     if (after.length) add('order', after.map((s) => s.id).join(', '), 'ran after the run stopped at ' + stops[0].id + '; every step after a stop waits');
   }
 
@@ -371,20 +389,21 @@ export function checkReport(plan, history) {
     const where = String(r.id);
     const serving = steps.filter((s) => s.added === undefined && Array.isArray(s.serves) && s.serves.includes(r.id));
     if (!STATUSES.includes(r.status)) add('status', where, 'status must be one of ' + STATUSES.join(', '));
-    else if (['skipped', 'unmet'].includes(r.status) && !filled(r.reason)) add('status', where, r.status + ' records no reason');
+    else if (['skipped', 'unmet', 'unverified'].includes(r.status) && !filled(r.reason)) add('status', where, r.status + ' records no reason');
     else if (r.status === 'served' && !(serving.some((s) => ['ran', 'returned'].includes(s.outcome)) && serving.every((s) => ['ran', 'returned', 'skipped'].includes(s.outcome)))) add('status', where, 'is served only when an action serving it ran and none of them is still open');
+    else if (r.status === 'unverified' && !(serving.some((s) => s.outcome === 'unverified') && serving.every((s) => [...PASSED, 'skipped'].includes(s.outcome)))) add('status', where, 'is unverified only when an action serving it is unverified and none of them is still open');
     else if (r.status === 'handed-off' && !serving.some((s) => s.outcome === 'handed-off')) add('status', where, 'is handed off but no action serving it is the handoff the run stopped at');
     else if (r.status === 'waiting' && !(serving.some((s) => s.outcome === 'waiting') && !serving.some((s) => s.outcome === 'handed-off'))) add('status', where, 'is waiting only when an action serving it waits behind the stop and none is the handoff itself');
   }
   if (typeof plan.stop_reached !== 'boolean') add('stop-reached', 'stop_reached', 'stop_reached must be true or false');
   else if (plan.stop_reached) {
-    const open = steps.filter((s) => stopped.has(s.outcome)).map((s) => s.id);
+    const open = steps.filter((s) => stopped.has(s.outcome) || s.outcome === 'unverified').map((s) => s.id);
     const unserved = plan.requirements.filter((r) => isObject(r) && !['served', 'skipped'].includes(r.status)).map((r) => r.id);
     if (open.length || unserved.length) add('stop-reached', 'stop_reached', 'the stop condition is claimed reached while ' + [...open, ...unserved].join(', ') + ' is still open');
   }
   // With a base and no record, the history's commits are held against the steps that commit, though not their order.
   if (Array.isArray(history)) {
-    const committing = steps.filter((s) => s.vcs === true && ['ran', 'returned'].includes(s.outcome));
+    const committing = steps.filter((s) => s.vcs === true && PASSED.includes(s.outcome));
     if (history.length && !committing.length) add('commit', 'base', 'the version history holds ' + history.length + ' commit(s) after the base, but no step that commits ran');
     if (!history.length) for (const s of committing) add('commit', s.id, 'is reported ' + s.outcome + ' and commits, but the version history holds no commit after the base');
   }
@@ -489,7 +508,7 @@ export function checkRun(plan, history) {
     const end = rest.findIndex((t) => callAt.has(t.id));
     return [...(s ? [s] : []), ...(end < 0 ? rest : rest.slice(0, end))];
   };
-  const done = (s) => ['ran', 'returned', 'failed'].includes(s.outcome);
+  const done = (s) => [...PASSED, 'failed'].includes(s.outcome);
   record.forEach((e, i) => {
     if (filled(e.write) && !running(i).some((s) => s.writes === true && done(s))) add('write', 'record', e.write + ' was written ' + when(i) + ', while no step that writes was running');
     if (filled(e.commit) && !running(i).some((s) => s.vcs === true && done(s))) add('commit', 'record', 'the commit ' + JSON.stringify(e.commit) + ' was made ' + when(i) + ', while no step that commits was running');
@@ -509,10 +528,11 @@ export function checkRun(plan, history) {
   return problems;
 }
 
-// The subjects of the commits after base up to HEAD, oldest first, read with git from the working directory.
-export function readHistory(base) {
-  const run = spawnSync('git', ['log', '--reverse', '--format=%s', base + '..HEAD'], { encoding: 'utf8' });
-  if (run.error || run.status !== 0) throw new InputError('cannot read the version history after base ' + base + ': ' + (run.error ? run.error.message : run.stderr.trim()));
+// The subjects of the commits after base up to HEAD, oldest first, read with git in the repository named, or the working directory.
+export function readHistory(base, repo) {
+  const where = repo === undefined ? process.cwd() : resolve(repo);
+  const run = spawnSync('git', [...(repo === undefined ? [] : ['-C', repo]), 'log', '--reverse', '--format=%s', base + '..HEAD'], { encoding: 'utf8' });
+  if (run.error || run.status !== 0) throw new InputError('cannot read the version history after base ' + base + ' in ' + where + ': ' + (run.error ? run.error.message : run.stderr.trim()) + '\nrun the check in the repository the run changed, or name it with --repo <repository>');
   return run.stdout.split(/\r?\n/).filter((line) => line !== '');
 }
 
@@ -527,15 +547,18 @@ export function parse(raw) {
 
 export function format(problems, plan, mode = 'plan', history) {
   const read = Array.isArray(history) ? 'read ' + history.length + ' commit(s) from the version history after the base' : '';
-  if (!problems.length) return mode + ' holds: ' + plan.steps.length + ' step(s), ' + plan.requirements.length + ' requirement(s)' + (mode === 'record' ? ', ' + plan.record.length + ' event(s)' : '') + (read ? ', ' + read : '');
-  return [...problems.map((p) => p.rule + ' ' + p.where + ': ' + p.message), ...(read ? [read] : []), 'FAIL: ' + problems.length + ' problem(s)'].join('\n');
+  const faults = problems.filter((p) => !p.note);
+  const notes = problems.filter((p) => p.note);
+  const set = notes.length ? [plan.foreign_plan + ' built the plan this run followed; ' + notes.length + ' ' + NOTE + ':', ...notes.map((p) => '  note ' + p.rule + ' ' + p.where + ': ' + p.message)] : [];
+  if (!faults.length) return [mode + ' holds: ' + plan.steps.length + ' step(s), ' + plan.requirements.length + ' requirement(s)' + (mode === 'record' ? ', ' + plan.record.length + ' event(s)' : '') + (read ? ', ' + read : ''), ...set].join('\n');
+  return [...faults.map((p) => p.rule + ' ' + p.where + ': ' + p.message), ...(read ? [read] : []), ...set, 'FAIL: ' + faults.length + ' problem(s)'].join('\n');
 }
 
 export function main(argv, stdin, interactive = false, log = readHistory) {
   let values;
   let positionals;
   try {
-    ({ values, positionals } = parseArgs({ args: argv, allowPositionals: true, options: { report: { type: 'boolean' }, record: { type: 'boolean' }, json: { type: 'boolean' }, help: { type: 'boolean' } } }));
+    ({ values, positionals } = parseArgs({ args: argv, allowPositionals: true, options: { report: { type: 'boolean' }, record: { type: 'boolean' }, repo: { type: 'string' }, json: { type: 'boolean' }, help: { type: 'boolean' } } }));
   } catch (error) {
     if (typeof error.code === 'string' && error.code.startsWith('ERR_PARSE_ARGS')) {
       console.error(error.message + '\n' + USAGE);
@@ -564,8 +587,11 @@ export function main(argv, stdin, interactive = false, log = readHistory) {
     const raw = stdin();
     if (!raw.trim()) throw new InputError('no plan on stdin; pipe the plan JSON in');
     plan = parse(raw);
+    const based = mode !== 'plan' && isObject(plan) && revision(plan.base);
+    // --repo with nothing to read would leave the history unchecked while looking aimed at it.
+    if (values.repo !== undefined && !based) throw new InputError('--repo names the repository a report\'s base is read in, but this check has no base to read');
     // A report with a base has its commits read from the version history; one git cannot read is no check, never a pass.
-    if (mode !== 'plan' && isObject(plan) && revision(plan.base)) history = log(plan.base);
+    if (based) history = log(plan.base, values.repo);
   } catch (error) {
     if (error instanceof InputError) {
       console.error('plan: ' + error.message + '\n' + USAGE);
@@ -573,9 +599,11 @@ export function main(argv, stdin, interactive = false, log = readHistory) {
     }
     throw error;
   }
-  const problems = { plan: checkPlan, report: checkReport, record: checkRun }[mode](plan, history);
-  console.log(values.json ? JSON.stringify({ ok: !problems.length, problems }) : format(problems, plan, mode, history));
-  return problems.length ? 1 : 0;
+  const problems = { plan: checkShown, report: checkReport, record: checkRun }[mode](plan, history);
+  const faults = problems.filter((p) => !p.note);
+  const notes = problems.filter((p) => p.note).map(({ note, ...p }) => p);
+  console.log(values.json ? JSON.stringify({ ok: !faults.length, problems: faults, ...(notes.length ? { notes } : {}) }) : format(problems, plan, mode, history));
+  return faults.length ? 1 : 0;
 }
 
 // An installed skill is often a link to its source folder; Node resolves import.meta.url through the link while argv keeps

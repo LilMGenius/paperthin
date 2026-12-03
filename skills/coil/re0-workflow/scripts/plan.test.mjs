@@ -510,12 +510,12 @@ function repo(...subjects) {
 const commits = (p) => { p.steps.splice(2, 0, step('s5', 'commit the change', ['s2'], ['r1'], { type: 'session-step', lane: 'none', vcs: true, outcome: 'ran', result: 'committed' })); at(p, 's3').predecessors = ['s5']; };
 const subject = 'fix(docs): rewrite the setup section';
 const withCommits = (...subjects) => [...faithful().slice(0, 3), ...subjects.map((s) => ({ commit: s })), ...faithful().slice(3)];
-function fromHistory(edit, record, { cwd, base }, mode = '--record') {
+function fromHistory(edit, record, { cwd, base }, ...flags) {
   const plan = report();
   plan.base = base;
   if (record) plan.record = record;
   edit(plan);
-  return cli(plan, { cwd }, mode);
+  return cli(plan, { cwd }, ...(flags.length ? flags : ['--record']));
 }
 
 test('history: with a base, the record check reads the commits from the version history and the record must hold the same ones in order', () => {
@@ -540,6 +540,90 @@ test('history: a base the version history cannot resolve exits 2 and says so, ne
   assert.match(unknown.stderr, /version history/);
   assert.equal(fromHistory(commits, withCommits(subject), { ...repo(subject), base: '--all' }).status, 1);
   assert.deepEqual(fromHistory(commits, withCommits(subject), { ...repo(subject), base: '--all' }).rules, ['shape']);
+});
+
+test('history: --repo names the repository the base is read in, so the check runs from anywhere', () => {
+  const where = repo(subject);
+  const elsewhere = mkdtempSync(join(tmpdir(), 'workflow-plan-elsewhere-'));
+  repos.push(elsewhere);
+  assert.equal(fromHistory(commits, withCommits(subject), { cwd: elsewhere, base: where.base }, '--record', '--repo', where.cwd).status, 0);
+  const empty = repo();
+  assert.deepEqual(fromHistory(commits, withCommits(subject), { cwd: elsewhere, base: empty.base }, '--record', '--repo', empty.cwd).rules, ['history']);
+});
+
+test('history: a base read outside its repository exits 2 naming where it read and how to point at the repository', () => {
+  const where = repo(subject);
+  const elsewhere = mkdtempSync(join(tmpdir(), 'workflow-plan-elsewhere-'));
+  repos.push(elsewhere);
+  const lost = fromHistory(commits, withCommits(subject), { cwd: elsewhere, base: where.base });
+  assert.equal(lost.status, 2);
+  assert.ok(lost.stderr.includes(elsewhere), lost.stderr);
+  assert.match(lost.stderr, /--repo <repository>/);
+});
+
+test('history: --repo without a base to read, or with no path, exits 2 rather than checking no history', () => {
+  const { cwd } = repo(subject);
+  for (const run of [cli(report(), '--record', '--repo', cwd), cli(valid(), '--repo', cwd)]) {
+    assert.equal(run.status, 2);
+    assert.match(run.stderr, /no base/);
+  }
+  assert.equal(cli(report(), '--report', '--repo').status, 2);
+});
+
+// A run another planner planned, re-encoded in this shape to check its report: a commit after the closing review and a handoff
+// write with no review after it break this skill's plan rules, never the run's own record.
+function foreign() {
+  const plan = report();
+  plan.foreign_plan = 'the host planner';
+  plan.steps.splice(3, 0, step('s5', 'commit the change', ['s3'], ['r1'], { type: 'session-step', lane: 'none', vcs: true, outcome: 'ran', result: 'committed' }));
+  at(plan, 's4').predecessors = ['s5'];
+  at(plan, 's4').writes = true;
+  plan.record = [...faithful(), { commit: subject }];
+  return plan;
+}
+
+test('foreign plan: plan-rule findings on a plan this skill did not build are notes, and the run is judged by its own rules', () => {
+  const own = foreign();
+  delete own.foreign_plan;
+  assert.deepEqual(cli(own, '--record').rules, ['sip', 'sip']);
+  const run = spawnSync(process.execPath, [script, '--json', '--record'], { input: JSON.stringify(foreign()), encoding: 'utf8' });
+  assert.equal(run.status, 0, run.stdout);
+  const out = JSON.parse(run.stdout);
+  assert.deepEqual(out.problems, []);
+  assert.deepEqual(out.notes.map((n) => n.rule), ['sip', 'sip']);
+  const text = spawnSync(process.execPath, [script, '--record'], { input: JSON.stringify(foreign()), encoding: 'utf8' });
+  assert.match(text.stdout, /the host planner/);
+  assert.match(text.stdout, /holds/);
+});
+
+test('foreign plan: a run fault still fails, a malformed report still fails, and a plan this skill shows is never foreign', () => {
+  assert.deepEqual(cli({ ...foreign(), stop_reached: true }, '--record').rules, ['stop-reached']);
+  assert.deepEqual(cli({ ...foreign(), understood_as: '' }, '--record').rules, ['shape']);
+  assert.deepEqual(cli({ ...valid(), foreign_plan: 'the host planner' }).rules, ['shape']);
+});
+
+// A resumed run whose first session's log is unreadable: its steps are claimed by a summary, never shown ran by a record.
+const unread = (p) => {
+  for (const id of ['s1', 's2']) Object.assign(at(p, id), { outcome: 'unverified', result: 'the resumed session\'s summary says it ran; the first session\'s log is unreadable' });
+  for (const r of p.requirements.slice(0, 2)) Object.assign(r, { status: 'unverified', reason: 'only the summary of an unreadable session says its step ran' });
+};
+
+test('unverified: a step of a session whose log is unreadable reports unverified, never ran, and its requirement is not served', () => {
+  assert.equal(reported(unread).status, 0);
+  assert.deepEqual(reported((p) => { unread(p); p.requirements[0].status = 'served'; delete p.requirements[0].reason; }).rules, ['status']);
+  assert.deepEqual(reported((p) => { unread(p); delete p.requirements[0].reason; }).rules, ['status']);
+  assert.ok(reported((p) => { unread(p); at(p, 's4').outcome = 'unverified'; }).rules.includes('outcome'));
+  assert.deepEqual(reported((p) => { unread(p); Object.assign(at(p, 's4'), { outcome: 'returned', result: 'published' }); p.requirements[2].status = 'served'; p.stop_reached = true; }).rules, ['stop-reached']);
+  // An unverified closing check serves no requirement status of its own, and still keeps the stop open.
+  const sipOnly = (p) => { Object.assign(at(p, 's3'), { outcome: 'unverified', result: 'only a summary says the sip ran' }); Object.assign(at(p, 's4'), { outcome: 'returned', result: 'published' }); p.requirements[2].status = 'served'; p.stop_reached = true; };
+  assert.deepEqual(reported(sipOnly).rules, ['stop-reached']);
+  assert.deepEqual(reported((p) => { unread(p); p.approval = 'pending'; for (const id of ['s3']) { at(p, id).outcome = 'waiting'; delete at(p, id).result; } at(p, 's4').outcome = 'waiting'; delete at(p, 's4').result; p.requirements[2].status = 'waiting'; }).rules, ['approval']);
+});
+
+test('unverified: the record check asks no call of an unverified step, and still finds one the record does show', () => {
+  const rest = [{ skill: 'sip' }, { skill: 're0' }, { write: 'docs/setup.md' }];
+  assert.equal(recorded(unread, rest).status, 0);
+  assert.deepEqual(recorded(unread).rules, ['not-run', 'not-run']);
 });
 
 test('report: a plan whose only run step commits passes the plan check and needs approval to run', () => {
