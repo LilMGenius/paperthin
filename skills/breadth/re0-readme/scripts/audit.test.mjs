@@ -198,6 +198,24 @@ test('a rewrite that drops a fact the old files held reports it since the given 
   assert.deepEqual(audit(root, { kind: 'library', since: 'HEAD' }).dropped.hits.map((h) => h.file + ' ' + h.text), ['CLAUDE.md node scripts/gate.mjs'], 'a guide kept only as CLAUDE.md is checked too');
 });
 
+test('a prose rule a redraft dropped is a lead since the given commit, a reworded or moved one is not', () => {
+  const rule = 'Move a guide too large for its host by whole sections into the file that owns them, never by compressing its wording.';
+  const root = repo({ 'README.md': 'A tool.\n', 'AGENTS.md': '# Agents\n\nRun the checks before each commit.\n\n' + rule + '\n', 'docs/size.md': '# Size\n' });
+  const git = (...args) => spawnSync('git', ['-C', root, '-c', 'user.name=t', '-c', 'user.email=t@example.com', '-c', 'commit.gpgsign=false', '-c', 'core.hooksPath=', ...args], { encoding: 'utf8' });
+  git('init', '-q');
+  git('add', '-A');
+  assert.equal(git('commit', '-qm', 'old').status, 0);
+  const hits = () => audit(root, { kind: 'library', since: 'HEAD' }).dropped.hits.map((h) => h.id + ' ' + h.file + ':' + h.line);
+  writeFileSync(join(root, 'AGENTS.md'), '# Agents\n\nRun the checks before each commit.\n');
+  assert.deepEqual(hits(), ['D2 AGENTS.md:5'], 'a sentence no current guide holds is a lead, though it carries no link or code');
+  assert.equal(audit(root, { kind: 'library', since: 'HEAD' }).ok, true, 'a dropped sentence is a lead to place, never a failure by itself');
+  writeFileSync(join(root, 'AGENTS.md'), '# Agents\n\nRun the checks before each commit. A guide that grows too large for its host moves whole sections into the files that own them instead of compressing.\n');
+  assert.deepEqual(hits(), [], 'a reworded sentence keeping its words is kept');
+  writeFileSync(join(root, 'AGENTS.md'), '# Agents\n\nRun the checks before each commit. See [size](docs/size.md).\n');
+  writeFileSync(join(root, 'docs/size.md'), '# Size\n\n' + rule + '\n');
+  assert.deepEqual(hits(), [], 'a sentence moved into a linked doc is kept');
+});
+
 test('a fact dropped from the guide a link-file AGENTS.md names is reported since the given commit', () => {
   const root = repo({ 'README.md': 'A tool.\n', 'AGENTS.md': 'docs/GUIDE.md', 'docs/GUIDE.md': '# Guide\n\nRun \x60npm run gate-xyz\x60 before a commit.\n' });
   const git = (...args) => spawnSync('git', ['-C', root, '-c', 'user.name=t', '-c', 'user.email=t@example.com', '-c', 'commit.gpgsign=false', '-c', 'core.hooksPath=', ...args], { encoding: 'utf8' });

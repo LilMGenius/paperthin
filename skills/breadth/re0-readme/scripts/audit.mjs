@@ -560,9 +560,37 @@ export function auditManifests(root) {
 // A file redrafted from scratch can lose what the old one knew. Every link target, URL, inline code span and fenced line
 // README.md and the agent guide (AGENTS.md, CLAUDE.md read as it, or the file a link-file AGENTS.md names) held at the given
 // commit is looked for in those files now and in the local Markdown files they link; each one found nowhere is a lead to
-// place, never a verdict, so it is a note. Sentences are not compared: a rule carried only in prose is checked by reading.
+// place, never a verdict, so it is a note. A prose sentence carries no anchor, so a redraft that drops a rule held only in
+// words passes the anchor search: each old sentence of five or more content words is matched against every current
+// sentence, and one whose content words no current sentence holds at least KEPT_SHARE of is a lead too. The match counts
+// shared words, so a rule reworded with other words is a lead the reader clears, and one kept in the same words is never
+// listed. A sentence hard-wrapped across lines is judged per line, so a fragment under five content words goes unchecked.
 const GUIDES = ['README.md', 'AGENTS.md', 'CLAUDE.md'];
 export const DROP_RULE = Object.freeze({ id: 'D1', why: 'held at the given commit, found in no current guide nor a doc they link' });
+export const SENTENCE_RULE = Object.freeze({ id: 'D2', why: 'a sentence held at the given commit whose words no current guide sentence nor a linked doc mostly holds' });
+const MIN_WORDS = 5;
+const KEPT_SHARE = 0.6;
+const STOP_WORDS = new Set(('about after also before being both does each every from have here into it\'s just more most must never only other over same some such than that their them then there these they this those through under until very what when where which while will with without would your yours').split(' '));
+// A sentence's content words: lowercased words of four letters or more, a possessive, plural or third-person s dropped,
+// stop words out.
+function contentWords(sentence) {
+  const words = (sentence.toLowerCase().replace(/'s\b/g, '').match(/[a-z][a-z'-]{3,}/g) ?? []);
+  return new Set(words.filter((w) => !STOP_WORDS.has(w)).map((w) => (w.length > 4 && w.endsWith('s') && !w.endsWith('ss') ? w.slice(0, -1) : w)));
+}
+// Prose sentences outside code, per line: links reduced to their visible text, URLs and code spans dropped.
+export function sentences(text) {
+  const found = [];
+  for (const { n, raw, code } of parse(text).lines) {
+    if (code) continue;
+    const plain = raw.replace(/!?\[([^\]]*)\]\([^)]*\)/g, '$1').replace(/https?:\/\/\S+/g, ' ').replace(/\x60[^\x60]*\x60/g, ' ').replace(/^\s*(?:#+|[-*+]|\d+\.)\s+/, '');
+    for (const part of plain.split(/(?<=[.!?])\s+/)) {
+      const words = contentWords(part);
+      if (words.size >= MIN_WORDS) found.push({ line: n, text: part.trim(), words });
+    }
+  }
+  return found;
+}
+const held = (words, current) => current.some((cur) => [...words].filter((w) => cur.words.has(w)).length >= KEPT_SHARE * words.size);
 export function anchors(text) {
   const found = [];
   for (const { n, raw, code } of parse(text).lines) {
@@ -593,11 +621,15 @@ export function auditDropped(root, since) {
   const now = guides(read('AGENTS.md')).map(read);
   const linked = now.flatMap((text) => [...text.matchAll(/\]\(\s*<?([^)\s>#]+\.md)(?:#[^)\s>]*)?>?\)/g)].map((m) => m[1]));
   const current = [...now, ...[...new Set(linked)].filter((path) => !/^[a-z]+:/i.test(path)).map(read)].join('\n');
+  const currentSentences = sentences(current);
   const hits = [];
   for (const file of guides(show('AGENTS.md'))) {
     const old = show(file);
     if (old === null) continue;
-    for (const anchor of anchors(old)) if (!current.includes(anchor.text)) hits.push({ file, line: anchor.line, id: DROP_RULE.id, sev: 'note', why: DROP_RULE.why, text: anchor.text.slice(0, 120) });
+    const fileHits = [];
+    for (const anchor of anchors(old)) if (!current.includes(anchor.text)) fileHits.push({ file, line: anchor.line, id: DROP_RULE.id, sev: 'note', why: DROP_RULE.why, text: anchor.text.slice(0, 120) });
+    for (const s of sentences(old)) if (!held(s.words, currentSentences)) fileHits.push({ file, line: s.line, id: SENTENCE_RULE.id, sev: 'note', why: SENTENCE_RULE.why, text: s.text.slice(0, 120) });
+    hits.push(...fileHits.sort((a, b) => a.line - b.line));
   }
   return { file: 'dropped', missing: false, since, hits };
 }
@@ -751,7 +783,7 @@ export function main(argv) {
   if (values.rules) {
     for (const r of buildRules([])) console.log(r.id + '  ' + r.file.padEnd(9) + ' ' + KINDS.map((k) => k + '=' + r.sev[k]).join(' ') + '  ' + r.why);
     for (const r of MANIFEST_RULES) console.log(r.id + '  manifests ' + KINDS.map((k) => k + '=fail').join(' ') + '  ' + r.why);
-    console.log(DROP_RULE.id + '  --since   ' + KINDS.map((k) => k + '=note').join(' ') + '  ' + DROP_RULE.why);
+    for (const r of [DROP_RULE, SENTENCE_RULE]) console.log(r.id + '  --since   ' + KINDS.map((k) => k + '=note').join(' ') + '  ' + r.why);
     for (const r of HOST_RULES) console.log(r.id + '  --host    ' + KINDS.map((k) => k + '=' + r.sev).join(' ') + '  ' + r.why);
     return 0;
   }
