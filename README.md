@@ -80,7 +80,7 @@ Pick **one route per agent**; installing two loads every skill twice.
 | 🔬 **[factchk](./skills/depth/factchk/SKILL.md)** | Checks claims against real sources both ways: the absurd may be true, and the obvious may be false | model | |
 | 🧪 **[mandela](./skills/depth/mandela/SKILL.md)** | Checks whether a test or metric is grading itself, or whether real outside truth decides the result | model | ✔ |
 | 🎭 **[demock](./skills/depth/demock/SKILL.md)** | Finds fakes and silent fallbacks in live code that make a success report false, and suggests the real fix | model | |
-| 🥸 **[deid](./skills/depth/deid/SKILL.md)** | Finds one person's or company's data in shared files, replaces it with the role it plays, and lists the old commits that still hold it | model | |
+| 🥸 **[deid](./skills/depth/deid/SKILL.md)** | Finds one person's or company's data in shared files, replaces it with the role it plays, lists the old commits that still hold it, and rewrites them once the repository's owner agrees | model | |
 | 🧾 **[re0-git](./skills/depth/re0-git/SKILL.md)** | Rewrites a finished commit's message with its dates and place kept, so the git history alone lets anyone take over | user | |
 | 🚀 **[re0-release](./skills/depth/re0-release/SKILL.md)** | Runs the release checklist, then tags and publishes once you confirm | user | |
 | 🤝 **[re0-merge](./skills/depth/re0-merge/SKILL.md)** | Reviews and lands someone else's contribution, keeps their credit, and explains any change made to it | user | |

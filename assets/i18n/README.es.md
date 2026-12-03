@@ -83,7 +83,7 @@ Elige **una sola ruta por agent**; si instalas dos, cada skill se carga dos vece
 | 🔬 **[factchk](../../skills/depth/factchk/SKILL.md)** | Contrasta las afirmaciones con fuentes reales en los dos sentidos: lo absurdo puede ser cierto y lo obvio, falso | model | |
 | 🧪 **[mandela](../../skills/depth/mandela/SKILL.md)** | Comprueba si una prueba o una métrica se está calificando a sí misma o si es una verdad externa la que decide el resultado | model | ✔ |
 | 🎭 **[demock](../../skills/depth/demock/SKILL.md)** | Encuentra en el código en uso las imitaciones y los atajos silenciosos que vuelven falso un informe de éxito, y propone el arreglo real | model | |
-| 🥸 **[deid](../../skills/depth/deid/SKILL.md)** | Localiza los datos de una persona o empresa en archivos compartidos, los sustituye por el papel que cumplen y enumera los commits antiguos que aún los guardan | model | |
+| 🥸 **[deid](../../skills/depth/deid/SKILL.md)** | Localiza los datos de una persona o empresa en archivos compartidos, los sustituye por el papel que cumplen, enumera los commits antiguos que aún los guardan y los reescribe cuando el dueño del repositorio da su visto bueno | model | |
 | 🧾 **[re0-git](../../skills/depth/re0-git/SKILL.md)** | Reescribe el mensaje de un commit terminado sin tocar sus fechas ni su lugar, para que cualquiera pueda retomar el trabajo solo con el historial | user | |
 | 🚀 **[re0-release](../../skills/depth/re0-release/SKILL.md)** | Recorre la lista de comprobación del lanzamiento y, cuando confirmas, etiqueta y publica | user | |
 | 🤝 **[re0-merge](../../skills/depth/re0-merge/SKILL.md)** | Revisa e integra la contribución de otra persona, conserva su autoría y explica cualquier cambio que se le haga | user | |
