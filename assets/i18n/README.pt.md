@@ -84,7 +84,7 @@ Escolha **uma rota por agent**; instalar duas carrega cada skill duas vezes.
 | 🧪 **[mandela](../../skills/depth/mandela/SKILL.md)** | Verifica se um teste ou uma métrica está dando nota a si mesmo ou se é uma verdade externa que decide o resultado | model | ✔ |
 | 🎭 **[demock](../../skills/depth/demock/SKILL.md)** | Acha no código em uso as imitações e os desvios silenciosos que tornam falso um relatório de sucesso, e sugere a correção de verdade | model | |
 | 🥸 **[deid](../../skills/depth/deid/SKILL.md)** | Encontra dados de uma pessoa ou empresa em arquivos compartilhados, troca-os pelo papel que cumprem, lista os commits antigos que ainda os guardam e os reescreve quando o dono do repositório aprova | model | |
-| 🧾 **[re0-git](../../skills/depth/re0-git/SKILL.md)** | Reescreve a mensagem de um commit concluído mantendo datas e posição, para qualquer pessoa assumir o trabalho só pelo histórico | user | |
+| 🧾 **[re0-git](../../skills/depth/re0-git/SKILL.md)** | Arruma commits concluídos (reescreve a mensagem, ordena, remove, junta ou divide) e leva junto todas as branches e tags, para qualquer pessoa assumir o trabalho só pelo histórico | user | |
 | 🚀 **[re0-release](../../skills/depth/re0-release/SKILL.md)** | Passa pela lista de verificação do lançamento e, quando você confirma, cria a tag e publica | user | |
 | 🤝 **[re0-merge](../../skills/depth/re0-merge/SKILL.md)** | Revisa e incorpora a contribuição de outra pessoa, mantém o crédito dela e explica qualquer mudança feita | user | |
 | 🧨 **[re0-squash](../../skills/depth/re0-squash/SKILL.md)** | Republica um repositório do GitHub como um único commit assinado com os mesmos arquivos, sem deixar nenhum commit antigo ao alcance | user | |

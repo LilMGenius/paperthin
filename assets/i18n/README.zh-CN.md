@@ -84,7 +84,7 @@
 | 🧪 **[mandela](../../skills/depth/mandela/SKILL.md)** | 检查测试或指标是不是在给自己打分，还是真正由外部事实决定结果 | 模型 | ✔ |
 | 🎭 **[demock](../../skills/depth/demock/SKILL.md)** | 找出线上代码里让成功报告变成假话的假实现和静默兜底，并建议真正的修法 | 模型 | |
 | 🥸 **[deid](../../skills/depth/deid/SKILL.md)** | 在共享文件里找出某个人或某家公司的数据，换成它所扮演的角色，列出仍带着这些数据的旧提交，并在仓库所有者同意后改写这些提交 | 模型 | |
-| 🧾 **[re0-git](../../skills/depth/re0-git/SKILL.md)** | 保留日期和位置，重写已完成提交的说明，让任何人只看提交历史就能接手 | 用户 | |
+| 🧾 **[re0-git](../../skills/depth/re0-git/SKILL.md)** | 整理已完成的提交（改写说明、调整顺序、删除、合并或拆分），并把所有分支和标签一起移过去，让任何人只看提交历史就能接手 | 用户 | |
 | 🚀 **[re0-release](../../skills/depth/re0-release/SKILL.md)** | 跑完发布清单，等你确认后打标签并发布 | 用户 | |
 | 🤝 **[re0-merge](../../skills/depth/re0-merge/SKILL.md)** | 审阅并合入别人的贡献，保留作者的署名，并解释做过的任何修改 | 用户 | |
 | 🧨 **[re0-squash](../../skills/depth/re0-squash/SKILL.md)** | 把 GitHub 仓库以文件不变的单个签名提交重新发布，旧提交再也无法访问 | 用户 | |
