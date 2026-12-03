@@ -1,6 +1,6 @@
 interface:
   display_name: "re0-git"
-  short_description: "Reword, place, drop or fold commits and move their tags"
-  default_prompt: "Use $re0-git to clean up these commits and move their tags."
+  short_description: "Reword, place, drop, fold or split commits and move their refs"
+  default_prompt: "Use $re0-git to clean up these commits and move their refs."
 policy:
   allow_implicit_invocation: false

@@ -49,10 +49,10 @@ function repository(name, { signed = true } = {}) {
     git(['config', 'user.signingkey', key]);
     git(['config', 'gpg.ssh.allowedSignersFile', allowedSigners]);
   }
-  const commit = (file, text, message, { author = ['Ann', 'ann@example.com'], committer = ['Me', 'me@example.com'], ad, cd }) => {
-    writeFileSync(join(dir, file), text);
-    git(['add', file]);
-    const sign = signed && committer[1] === 'me@example.com' ? '-S' : '--no-gpg-sign';
+  const commit = (file, text, message, { author = ['Ann', 'ann@example.com'], committer = ['Me', 'me@example.com'], ad, cd, unsigned = false }) => {
+    for (const [name, content] of Object.entries(typeof file === 'string' ? { [file]: text } : file)) writeFileSync(join(dir, name), content);
+    git(['add', '-A']);
+    const sign = signed && !unsigned && committer[1] === 'me@example.com' ? '-S' : '--no-gpg-sign';
     git(['commit', '-q', sign, '-m', message], { GIT_AUTHOR_NAME: author[0], GIT_AUTHOR_EMAIL: author[1], GIT_AUTHOR_DATE: '@' + ad, GIT_COMMITTER_NAME: committer[0], GIT_COMMITTER_EMAIL: committer[1], GIT_COMMITTER_DATE: '@' + cd });
     return git(['rev-parse', 'HEAD']);
   };
@@ -269,6 +269,245 @@ test('fold lists another author, refuses another committer\'s diff and stops on 
   const conflict = run(['fold', '--repo', dir, '--base', base, '--into', a, '--fold', late]);
   assert.equal(conflict.status, 1, 'a fixup of a later file does not apply at a');
   assert.match(conflict.stderr, new RegExp('replaying ' + late + ' into ' + a + ' conflicts'));
+});
+
+test('a rebuild signs the user\'s unsigned commit and a message citing a rebuilt commit cites its new id', () => {
+  const { dir, git, commit, base, a, b, c } = threeCommits('resign');
+  const d = commit('d.txt', 'd\n', 'fix(d): add d\n\n- follows ' + a.slice(0, 9) + ' and ' + c.slice(0, 7) + ', not deadbee\n', { ad: '5000 +0900', cd: '5000 +0900', unsigned: true });
+  assert.equal(run(['verify', '--repo', dir, '--old', c, '--new', d]).json.checks.signing, 'fail', 'an unsigned commit of the user fails as it stands');
+  const before = lines(git, base + '..HEAD');
+  const messages = mkdtempSync(join(scratch, 'msgs-'));
+  writeFileSync(join(messages, c + '.txt'), 'fix(c): add the c file\n');
+  const out = run(['messages', '--repo', dir, '--base', a, '--messages', messages]);
+  assert.equal(out.status, 0, out.stderr);
+  const { map, new: tip, cited, signing } = out.json;
+  assert.equal(map[b], b, 'a signed commit before the first change keeps its id');
+  assert.notEqual(map[d], d);
+  assert.equal(git(['log', '-1', '--format=%G?', map[d]]), 'G', 'the user\'s unsigned commit comes out signed');
+  assert.equal(signing, 'signed');
+  assert.equal(git(['log', '-1', '--format=%B', map[d]]), 'fix(d): add d\n\n- follows ' + a.slice(0, 9) + ' and ' + map[c].slice(0, 7) + ', not deadbee');
+  assert.deepEqual(cited, [{ commit: d, new: map[d], old: c.slice(0, 7), cites: map[c].slice(0, 7) }]);
+  assert.deepEqual(lines(git, base + '..' + tip), before);
+  assert.equal(git(['diff', d, tip]), '');
+  const checked = run(['verify', '--repo', dir, '--old', d, '--new', tip]);
+  assert.equal(checked.status, 0, checked.stdout + checked.stderr);
+});
+
+test('drop names each kept message that still mentions a dropped commit and rewrites it in the same rebuild', () => {
+  const { dir, git, commit, base, a, b, c } = threeCommits('mentions');
+  const d = commit('d.txt', 'd\n', 'fix(d): add d\n\n- builds on ' + b.slice(0, 7) + '\n', { ad: '5000 +0900', cd: '5000 +0900' });
+  const e = commit('e.txt', 'e\n', 'fix(e): add e\n\n- after feat(b): add b\n', { ad: '6000 +0900', cd: '6000 +0900' });
+  const out = run(['drop', '--repo', dir, '--base', base, '--drop', b]);
+  assert.equal(out.status, 0, out.stderr);
+  assert.deepEqual(out.json.mentions, [
+    { commit: d, new: out.json.map[d], names: b, text: b.slice(0, 7) },
+    { commit: e, new: out.json.map[e], names: b, text: 'feat(b): add b' },
+  ]);
+  const messages = mkdtempSync(join(scratch, 'msgs-'));
+  writeFileSync(join(messages, d + '.txt'), 'fix(d): add d\n');
+  writeFileSync(join(messages, e + '.txt'), 'fix(e): add e\n');
+  const again = run(['drop', '--repo', dir, '--base', base, '--drop', b, '--messages', messages]);
+  assert.equal(again.status, 0, again.stderr);
+  const { map, new: tip, mentions } = again.json;
+  assert.deepEqual(mentions, []);
+  assert.deepEqual(git(['rev-list', '--reverse', base + '..' + tip]).split('\n'), [a, map[c], map[d], map[e]]);
+  assert.equal(git(['log', '-1', '--format=%B', map[d]]), 'fix(d): add d');
+  assert.equal(git(['log', '-1', '--format=%B', map[e]]), 'fix(e): add e');
+  assert.equal(run(['verify', '--repo', dir, '--old', e, '--new', tip, '--dropped', b]).status, 0);
+  const twin = commit('b2.txt', 'b\n', 'feat(b): add b', { ad: '7000 +0900', cd: '7000 +0900' });
+  const docs = commit('w.txt', 'w\n', 'docs', { ad: '7100 +0900', cd: '7100 +0900' });
+  commit('v.txt', 'v\n', 'docs(v): add docs index', { ad: '7200 +0900', cd: '7200 +0900' });
+  assert.deepEqual(run(['drop', '--repo', dir, '--base', e, '--drop', docs]).json.mentions, [], 'a one-word subject is not a mention');
+  assert.deepEqual(run(['drop', '--repo', dir, '--base', base, '--drop', twin]).json.mentions, [], 'a duplicate\'s subject, which its kept twin shares, is not a mention');
+  writeFileSync(join(messages, b + '.txt'), 'feat(b): add b\n');
+  assert.equal(run(['drop', '--repo', dir, '--base', base, '--drop', b, '--messages', messages]).status, 2, 'a message for the dropped commit is refused');
+});
+
+test('split moves the named paths into a commit of their own before the rest, both keeping its six fields', () => {
+  const { dir, git, commit, base, a, b, c } = threeCommits('split');
+  const both = commit({ 'x.txt': 'x\n', 'y.txt': 'y\n', 'a.txt': 'a changed\n' }, null, 'feat(xy): add x and y', { ad: '5000 +0900', cd: '5100 +0900' });
+  const after = commit('z.txt', 'z\n', 'fix(z): add z', { ad: '6000 +0900', cd: '6000 +0900' });
+  const before = lines(git, base + '..HEAD');
+  const first = join(scratch, 'split-first.txt');
+  writeFileSync(first, 'feat(x): add x\n');
+  const messages = mkdtempSync(join(scratch, 'msgs-'));
+  writeFileSync(join(messages, both + '.txt'), 'feat(y): add y\n');
+  const split = (...extra) => run(['split', '--repo', dir, '--base', base, '--at', both, ...extra]);
+  const out = split('--path', 'x.txt', '--path', 'a.txt', '--message', first, '--messages', messages);
+  assert.equal(out.status, 0, out.stderr);
+  const { map, new: tip, first: made } = out.json;
+  assert.equal(git(['rev-parse', 'HEAD']), after, 'no ref moved');
+  assert.deepEqual(git(['rev-list', '--reverse', base + '..' + tip]).split('\n'), [a, b, c, made, map[both], map[after]]);
+  assert.deepEqual(git(['diff', '--name-only', made + '^', made]).split('\n'), ['a.txt', 'x.txt']);
+  assert.deepEqual(git(['diff', '--name-only', map[both] + '^', map[both]]).split('\n'), ['y.txt']);
+  assert.equal(diffOf(git, map[after]), diffOf(git, after));
+  assert.equal(git(['log', '-1', '--format=%B', made]), 'feat(x): add x');
+  assert.equal(git(['log', '-1', '--format=%B', map[both]]), 'feat(y): add y');
+  assert.deepEqual(lines(git, base + '..' + tip), [...before.slice(0, 4), before[3], ...before.slice(4)], 'both halves carry the split commit\'s six fields');
+  assert.equal(git(['diff', after, tip]), '');
+  const checked = run(['verify', '--repo', dir, '--old', after, '--new', tip, '--split', made]);
+  assert.equal(checked.status, 0, checked.stdout + checked.stderr);
+  assert.equal(run(['verify', '--repo', dir, '--old', after, '--new', tip]).status, 1, 'a split verify does not name is a failure');
+  assert.equal(split('--path', 'b.txt', '--message', first).status, 2, 'a path the commit does not change is refused');
+  assert.equal(split('--path', 'x.txt', '--path', 'typo.txt', '--message', first).status, 2, 'so is one beside a path it does change');
+  assert.equal(split('--path', 'x.txt', '--path', 'y.txt', '--path', 'a.txt', '--message', first).status, 2, 'a split that leaves the rest empty is refused');
+  assert.equal(split('--path', 'x.txt').status, 2, 'the new commit needs its message');
+  assert.equal(run(['split', '--repo', dir, '--base', c, '--at', a, '--path', 'a.txt', '--message', first]).status, 2, 'a commit outside the range is refused');
+});
+
+// A remote the rewrite was pushed to, which then took one more commit from someone else.
+function pushedRepository(name) {
+  const repo = threeCommits(name);
+  const { dir, git, base, a, c } = repo;
+  const remote = mkdtempSync(join(scratch, name + '-remote-'));
+  execFileSync('git', ['init', '-q', '--bare', remote], { env });
+  git(['remote', 'add', 'origin', remote]);
+  git(['tag', 'light', repo.b]);
+  git(['push', '-q', 'origin', 'main', 'light']);
+  const r = git(['commit-tree', c + '^{tree}', '-p', c, '-m', 'fix(r): pushed by bob'], { GIT_AUTHOR_NAME: 'Bob', GIT_AUTHOR_EMAIL: 'bob@example.com', GIT_AUTHOR_DATE: '@7000 +0100', GIT_COMMITTER_NAME: 'Bob', GIT_COMMITTER_EMAIL: 'bob@example.com', GIT_COMMITTER_DATE: '@7000 +0100' });
+  git(['push', '-q', 'origin', r + ':refs/heads/main']);
+  git(['fetch', '-q', 'origin']);
+  return { ...repo, remote, r, base, a };
+}
+
+test('refs plans every ref move a map implies, carries the commits on top, and moves nothing itself', () => {
+  const { dir, git, commit, base, a, b, c, r, remote } = pushedRepository('refs');
+  git(['checkout', '-q', '-b', 'side']);
+  const s = commit('s.txt', 's\n', 'feat(s): add s', { ad: '8000 +0900', cd: '8000 +0900' });
+  git(['checkout', '-q', '-b', 'merged', a]);
+  const m = commit('m.txt', 'm\n', 'feat(m): add m', { ad: '8100 +0900', cd: '8100 +0900' });
+  git(['merge', '-q', '--no-ff', '-m', 'merge main', 'main']);
+  const merge = git(['rev-parse', 'HEAD']);
+  git(['checkout', '-q', 'main']);
+  git(['tag', '-a', 'v-jo', c, '-m', 'release by jo'], { GIT_COMMITTER_NAME: 'Jo', GIT_COMMITTER_EMAIL: 'jo@example.com', GIT_COMMITTER_DATE: '@7000 +0530' });
+  git(['tag', '-s', 'v-me', c, '-m', 'release by me'], { GIT_COMMITTER_DATE: '@8000 +0900' });
+  git(['update-ref', 'refs/backup/old', a]);
+  git(['update-ref', 'refs/keep/me', a]);
+  git(['notes', 'add', '-m', 'reviewed', b]);
+  const ledger = join(scratch, 'refs-ledger.md');
+  writeFileSync(ledger, '- landed ' + c.slice(0, 7) + '\n- unrelated cafe1234\n');
+  const messages = mkdtempSync(join(scratch, 'msgs-'));
+  writeFileSync(join(messages, a + '.txt'), 'feat(a): add the a file\n');
+  const rebuilt = run(['messages', '--repo', dir, '--base', base, '--messages', messages]);
+  assert.equal(rebuilt.status, 0, rebuilt.stderr);
+  const mapFile = join(scratch, 'refs-map.json');
+  writeFileSync(mapFile, rebuilt.stdout);
+  const { map } = rebuilt.json;
+  const refsBefore = git(['for-each-ref', '--format=%(refname) %(objectname)']);
+  const old = Object.fromEntries(['v-jo', 'v-me'].map((name) => [name, git(['rev-parse', 'refs/tags/' + name])]));
+
+  const out = run(['refs', '--repo', dir, '--map', mapFile, '--remote', 'origin', '--keep', 'refs/keep/me', '--cites', ledger]);
+  assert.equal(out.status, 0, out.stderr);
+  const plan = out.json;
+  assert.equal(git(['for-each-ref', '--format=%(refname) %(objectname)']), refsBefore, 'no ref moved');
+  const carriedOf = (ref) => plan.carried.find((entry) => entry.ref === ref);
+  const sideCarry = carriedOf('refs/heads/side');
+  const remoteCarry = carriedOf('origin refs/heads/main');
+  assert.equal(sideCarry.onto, map[c]);
+  assert.equal(remoteCarry.onto, map[c], 'the commit the remote took since the read lands on the new tip');
+  const newSide = sideCarry.map[s];
+  const newMain = remoteCarry.map[r];
+  assert.equal(git(['rev-parse', newMain + '^']), map[c]);
+  assert.equal(diffOf(git, newSide), diffOf(git, s));
+  assert.equal(git(['log', '-1', '--date=raw', '--format=%an %ae %ad %cn %ce %cd', newMain]), 'Bob bob@example.com 7000 +0100 Bob bob@example.com 7000 +0100');
+  assert.deepEqual(plan.checkout, { ref: 'refs/heads/main', old: c, new: newMain });
+  const stdin = plan.stdin.split('\n').filter(Boolean);
+  assert.ok(stdin.includes('update refs/heads/side ' + newSide + ' ' + s));
+  assert.ok(stdin.includes('update refs/tags/light ' + map[b] + ' ' + b));
+  assert.ok(stdin.includes('update refs/backup/old ' + map[a] + ' ' + a));
+  const joLine = stdin.find((line) => line.startsWith('update refs/tags/v-jo '));
+  assert.ok(joLine && joLine.endsWith(' ' + old['v-jo']));
+  assert.equal(git(['rev-parse', joLine.split(' ')[2] + '^{commit}']), map[c], 'another tagger\'s tag is remade on the new id');
+  assert.equal(stdin.length, 4, 'the checked-out branch, the user\'s tag and the kept ref stay out of the transaction');
+  assert.deepEqual(plan.sign.map((entry) => [entry.tag, entry.old, entry.commit]), [['v-me', old['v-me'], map[c]]]);
+  assert.deepEqual(plan.notes, [['notes', '--ref', 'refs/notes/commits', 'copy', b, map[b]]]);
+  assert.deepEqual(plan.push, [
+    ['push', 'origin', '--force-with-lease=refs/heads/main:' + r, 'refs/heads/main:refs/heads/main'],
+    ['push', 'origin', '--force-with-lease=refs/tags/light:' + b, 'refs/tags/light:refs/tags/light'],
+  ]);
+  assert.deepEqual(plan.left.map((entry) => [entry.ref, entry.commit]), [['refs/heads/merged', merge]]);
+  assert.match(plan.left[0].reason, /merge/);
+  assert.deepEqual(plan.kept, ['refs/keep/me']);
+  assert.deepEqual(plan.cites, [{ file: ledger, line: 1, old: c.slice(0, 7), new: map[c].slice(0, 7) }]);
+
+  // Run the plan the way the skill does, then verify every ref.
+  execFileSync('git', ['update-ref', '--stdin'], { cwd: dir, env, input: plan.stdin });
+  git(['update-index', '-q', '--refresh']);
+  git(['read-tree', '-m', '-u', plan.checkout.old, plan.checkout.new]);
+  git(['update-ref', plan.checkout.ref, plan.checkout.new, plan.checkout.old]);
+  for (const entry of plan.sign) git(entry.args, entry.env);
+  for (const args of plan.notes) git(args);
+  assert.equal(git(['notes', 'show', map[b]]), 'reviewed');
+  const verifyRefs = (...extra) => run(['verify', '--repo', dir, '--old', r, '--new', newMain, '--refs', '--keep', 'refs/keep/me', ...extra, '--tag', 'light:' + b, ...Object.entries(old).flatMap(([name, id]) => ['--tag', name + ':' + id])]);
+  const strict = verifyRefs();
+  assert.equal(strict.status, 1, 'a ref left on the old line fails until the human keeps it');
+  assert.match(strict.json.failures.join('\n'), /^refs: refs\/heads\/merged still holds /m);
+  const checked = verifyRefs('--keep', 'refs/heads/merged');
+  assert.equal(checked.status, 0, checked.stdout + checked.stderr);
+  assert.equal(checked.json.checks.refs, 'pass');
+  for (const args of plan.push) git(args);
+  const atRemote = (ref) => execFileSync('git', ['rev-parse', ref], { cwd: remote, env, encoding: 'utf8' }).trim();
+  assert.equal(atRemote('refs/heads/main'), newMain);
+  assert.equal(atRemote('refs/tags/light'), map[b]);
+});
+
+test('refs takes another skill\'s map, leaves what rests on a dropped commit and refuses a map it cannot read', () => {
+  const { dir, git, commit, base, a, b, c } = threeCommits('refs-drop');
+  git(['tag', 'dup', b]);
+  git(['checkout', '-q', '-b', 'onb', b]);
+  const onb = commit('o.txt', 'o\n', 'feat(o): add o', { ad: '8000 +0900', cd: '8000 +0900' });
+  git(['checkout', '-q', 'main']);
+  const { map } = run(['drop', '--repo', dir, '--base', base, '--drop', b]).json;
+  const ledger = join(scratch, 'refs-drop-ledger.md');
+  writeFileSync(ledger, 'dropped ' + b + '\n');
+  const mapFile = join(scratch, 'refs-drop-map.json');
+  writeFileSync(mapFile, JSON.stringify({ map: { [c]: map[c], [b]: null } }));
+  const out = run(['refs', '--repo', dir, '--map', mapFile, '--cites', ledger]);
+  assert.equal(out.status, 0, out.stderr);
+  assert.deepEqual(out.json.left.map((entry) => entry.ref).sort(), ['refs/heads/onb', 'refs/tags/dup']);
+  assert.deepEqual(out.json.checkout, { ref: 'refs/heads/main', old: c, new: map[c] });
+  assert.deepEqual(out.json.cites, [{ file: ledger, line: 1, old: b, new: null }]);
+  assert.equal(git(['rev-parse', 'refs/heads/onb']), onb);
+  writeFileSync(mapFile, 'not json');
+  assert.equal(run(['refs', '--repo', dir, '--map', mapFile]).status, 2);
+  writeFileSync(mapFile, JSON.stringify({ map: { ['f'.repeat(40)]: c } }));
+  assert.equal(run(['refs', '--repo', dir, '--map', mapFile]).status, 2, 'a map naming no commit here is refused');
+});
+
+test('refs pushes a remote that is only behind, and verify --refs fails on a tag left on a carried commit', () => {
+  const { dir, git, commit, base, a, c } = threeCommits('refs-behind');
+  const remote = mkdtempSync(join(scratch, 'refs-behind-remote-'));
+  execFileSync('git', ['init', '-q', '--bare', remote], { env });
+  git(['remote', 'add', 'origin', remote]);
+  const pushed = git(['rev-parse', 'HEAD~1']);
+  git(['push', '-q', 'origin', pushed + ':refs/heads/main']);
+  git(['checkout', '-q', '-b', 'side']);
+  const s = commit('s.txt', 's\n', 'feat(s): add s', { ad: '8000 +0900', cd: '8000 +0900' });
+  git(['tag', 't', s]);
+  git(['checkout', '-q', 'main']);
+  const messages = mkdtempSync(join(scratch, 'msgs-'));
+  writeFileSync(join(messages, a + '.txt'), 'feat(a): add the a file\n');
+  const rebuilt = run(['messages', '--repo', dir, '--base', base, '--messages', messages]);
+  const mapFile = join(scratch, 'refs-behind-map.json');
+  writeFileSync(mapFile, rebuilt.stdout);
+  const plan = run(['refs', '--repo', dir, '--map', mapFile, '--remote', 'origin']).json;
+  assert.deepEqual(plan.push, [['push', 'origin', '--force-with-lease=refs/heads/main:' + pushed, 'refs/heads/main:refs/heads/main']], 'a remote behind the local branch is pushed, not left');
+  assert.deepEqual(plan.left, []);
+  git(['update-index', '-q', '--refresh']);
+  git(['read-tree', '-m', '-u', plan.checkout.old, plan.checkout.new]);
+  git(['update-ref', plan.checkout.ref, plan.checkout.new, plan.checkout.old]);
+  const all = plan.stdin.split('\n').filter(Boolean);
+  const tagLine = all.find((line) => line.startsWith('update refs/tags/t '));
+  const others = all.filter((line) => line !== tagLine);
+  assert.ok(tagLine, 'the plan moves the tag on the carried commit');
+  execFileSync('git', ['update-ref', '--stdin'], { cwd: dir, env, input: others.join('\n') + '\n' });
+  const verifyRefs = () => run(['verify', '--repo', dir, '--old', c, '--new', plan.checkout.new, '--refs']);
+  const stale = verifyRefs();
+  assert.equal(stale.status, 1, 'a tag on a carried commit still holds the old line');
+  assert.match(stale.json.failures.join('\n'), /^refs: refs\/tags\/t still holds /m);
+  execFileSync('git', ['update-ref', '--stdin'], { cwd: dir, env, input: tagLine + '\n' });
+  const checked = verifyRefs();
+  assert.equal(checked.status, 0, checked.stdout + checked.stderr);
 });
 
 test('usage errors exit 2 and help exits 0 through the junction', () => {
