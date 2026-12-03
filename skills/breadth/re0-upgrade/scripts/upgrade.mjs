@@ -92,7 +92,7 @@ export function readInstalled(path) {
 }
 
 // stale: a deprecated name; missing: a current name not installed; present: current and installed; unknown: neither.
-// An installed replacement is present, so only its stale name is retired and the replacement is never added again. A
+// An installed replacement is present, so only its stale name is removed and the replacement is never added again. A
 // retired name has no replacement, so whether one is installed is null rather than false.
 export function classify(rules, installed) {
   const have = new Set(installed);

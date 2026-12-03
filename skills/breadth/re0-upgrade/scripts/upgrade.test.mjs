@@ -86,7 +86,7 @@ test('classify refuses a table it cannot read confidently with exit 2', () => {
   assert.equal(run(['classify', '--skill-md', skillMd, '--installed', write(join(scratch, 'bad.txt'), 'two names\n')]).status, 2);
 });
 
-test('classify retires a name whose Deprecations row says retired, with no replacement', () => {
+test('classify reads a name whose Deprecations row says retired as stale, with no replacement', () => {
   const retiring = write(join(scratch, 'retiring', 'SKILL.md'), RULES.replace('\n\n## Current catalog', '\n| \x60gone\x60 | retired | 0.4.0 |\n\n## Current catalog'));
   const out = run(['classify', '--skill-md', retiring, '--installed', write(join(scratch, 'retire.txt'), 'gone\nkept\n')]);
   assert.equal(out.status, 1, out.stderr);
