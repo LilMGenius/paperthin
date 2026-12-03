@@ -15,8 +15,10 @@ const COMBINABLE = ['simplify', 'accelerate', 'automate'];
 const HOLDS = ['yes', 'no', 'unknown'];
 const DATE = /\b\d{4}-\d{2}-\d{2}\b/g;
 const exists = (day) => !Number.isNaN(Date.parse(day + 'T00:00:00Z')) && new Date(day + 'T00:00:00Z').toISOString().startsWith(day);
-// The form ladder, lightest first; a checklist is a table and a skill is a tool.
-const RUNG = /\b(sentence|table|checklist|script|tool|skill)s?\b/i;
+// The form ladder, lightest first. What the work already has is named as existing or by the tool, setting or flag it is;
+// a checklist is a table and a hook is a check.
+const RUNGS = ['existing', 'sentence', 'table', 'check', 'script', 'skill', 'plugin'];
+const RUNG = /\b(existing|tool|setting|flag|sentence|table|checklist|check|hook|script|skill|plugin)s?\b/i;
 
 export class InputError extends Error {}
 
@@ -89,7 +91,7 @@ export function checkRow(row) {
   }
   need('Reason', verdict === 'ask' ? 'write the question for the owner' : '');
   if (verdict === 'defer' && row.Reason) problems.push(...checkDefer(row.Reason));
-  if (verdicts.includes('automate') && row.Reason && !RUNG.test(row.Reason)) problems.push('an automation names its rung in Reason: sentence, table, script or tool');
+  if (verdicts.includes('automate') && row.Reason && !RUNG.test(row.Reason)) problems.push('an automation names its rung in Reason: ' + RUNGS.slice(0, -1).join(', ') + ' or ' + RUNGS.at(-1));
   return problems;
 }
 
