@@ -414,7 +414,7 @@ function blobCounts(root, ids, needles) {
 // or written.
 export function history(root, needles, { decisions = [], revs = ['--all'] } = {}) {
   if (git(root, ['rev-parse', '--git-dir']).status !== 0) throw new InputError('history needs a git repository: ' + root);
-  const byLabel = new Map(needles.map((n) => [n.label, { label: n.label, content: [], paths: [], messages: [], identities: [], refs: [] }]));
+  const byLabel = new Map(needles.map((n) => [n.label, { label: n.label, content: [], paths: [], messages: [], identities: [], refs: [], taggers: [] }]));
   const open = (needle, file) => !decide(decisions, needle.label, file)?.keep;
   const rows = changedFiles(root, revs);
   const isBlob = (mode) => mode !== ABSENT && mode !== SUBMODULE;
@@ -451,24 +451,33 @@ export function history(root, needles, { decisions = [], revs = ['--all'] } = {}
     if (!(revs.includes('--all') || revs.includes(ref.name) || revs.includes(ref.short))) continue;
     refs++;
     for (const label of refCarries(ref, needles, decisions)) byLabel.get(label).refs.push(mask(ref.name, needles));
+    for (const label of refTagger(ref, needles, decisions)) byLabel.get(label).taggers.push(mask(ref.name, needles));
   }
-  const found = (e) => e.content.length || e.paths.length || e.messages.length || e.identities.length || e.refs.length;
-  return { revs, commits, refs, needles: [...byLabel.values()].filter(found) };
+  const found = [...byLabel.values()].filter((e) => e.content.length || e.paths.length || e.messages.length || e.identities.length || e.refs.length || e.taggers.length);
+  // An identity (an author, committer or tagger) is residue rather than an open hit: every rewrite keeps authorship, so a
+  // needle left only there stays until the repository's owner replaces it outside this run.
+  const unsettled = found.filter((e) => e.content.length || e.paths.length || e.messages.length || e.refs.length).map((e) => e.label);
+  return { revs, commits, refs, needles: found, open: unsettled, residue: found.map((e) => e.label).filter((label) => !unsettled.includes(label)) };
 }
 
-// Every local ref with the commit it reaches (an annotated tag peeled to its commit) and, for an annotated tag, its tagger and
-// message. A symbolic ref (a remote's HEAD) is marked, since it follows its target rather than moving on its own.
+// Every local ref with the id it holds, the commit it reaches (an annotated tag peeled to its commit) and, for an annotated
+// tag, its tagger and message. A symbolic ref (a remote's HEAD) is marked, since it follows its target rather than moving on
+// its own, and a remote-tracking ref has its own kind, since a push or fetch moves it.
 function listRefs(root) {
   const out = gitText(root, ['for-each-ref', '--format=%(refname)%1f%(refname:short)%1f%(objectname)%1f%(objecttype)%1f%(*objectname)%1f%(*objecttype)%1f%(symref)%1f%(taggername) %(taggeremail)%1f%(contents)%1e'], 'git for-each-ref');
   return out.split('\x1e').map((record) => record.replace(/^\n/, '').split('\x1f')).filter(([name]) => name).map(([name, short, id, type, peeled, peeledType, symref, tagger, ...message]) => {
     let target = type === 'tag' ? peeled : id;
     if (peeledType === 'tag') target = git(root, ['rev-parse', '--verify', '--quiet', name + '^{commit}']).stdout.toString('latin1').trim();
-    return { name, short, id, symbolic: Boolean(symref), kind: type === 'tag' ? 'annotated tag' : 'ref', target, tag: type === 'tag' ? tagger + '\n' + message.join('\x1f') : '' };
+    const kind = name.startsWith('refs/remotes/') ? 'remote-tracking' : type === 'tag' ? 'annotated tag' : 'ref';
+    return { name, short, id, symbolic: Boolean(symref), kind, target, tagger: type === 'tag' ? tagger : '', message: type === 'tag' ? message.join('\x1f') : '' };
   });
 }
 
-// The labels of the open needles a ref's name or annotated tag spells; a keep without paths covers a ref.
-const refCarries = (ref, needles, decisions) => needles.filter((n) => !decide(decisions, n.label, null)?.keep && (matches(n, ref.name).length || matches(n, ref.tag).length)).map((n) => n.label);
+// The labels of the open needles a ref's name or annotated tag's message spells, and apart from them the ones its tagger
+// spells, an identity like a commit's author; a keep without paths covers a ref.
+const refLabels = (needles, decisions, ...texts) => needles.filter((n) => !decide(decisions, n.label, null)?.keep && texts.some((text) => matches(n, text).length)).map((n) => n.label);
+const refCarries = (ref, needles, decisions) => refLabels(needles, decisions, ref.name, ref.message);
+const refTagger = (ref, needles, decisions) => refLabels(needles, decisions, ref.tagger);
 
 // Old repositories may write a folder's mode zero-padded.
 const isTree = (mode) => mode === '40000' || mode === '040000';
@@ -519,10 +528,11 @@ const decodeUtf8 = (bytes) => {
 
 // The repository owner's rewrite: the decision file apply reads, applied to every past file, path and commit message the
 // revisions reach. Each commit keeps its author, committer, both raw dates and its other headers byte for byte; a commit no
-// needle reaches, directly or through a parent, keeps its id and any signature. A rewritten commit the repository user
-// (user.email) committed is signed again with user.signingkey; any other is written unsigned, since a signature would claim
-// it. A file that is not UTF-8 text, an identity and a ref are left as they are and show in the closing check. New objects
-// are written, no ref is moved, and the old-to-new map is returned for the ref move.
+// needle reaches, directly or through a parent, keeps its id and any signature. A rewritten commit that carried a signature is
+// signed again with user.signingkey when the repository user (user.email) committed it, and is otherwise written unsigned and
+// counted, since a signature would claim it; one that carried none stays unsigned. A file that is not UTF-8 text, an identity
+// and a ref are left as they are and show in the closing check. New objects are written, no ref is moved, and the old-to-new
+// map is returned for the ref move.
 export function rewriteHistory(root, needles, decisions, { revs = ['--all'] } = {}) {
   if (git(root, ['rev-parse', '--git-dir']).status !== 0) throw new InputError('rewrite needs a git repository: ' + root);
   if (gitText(root, ['rev-parse', '--is-shallow-repository'], 'git rev-parse').trim() === 'true') throw new InputError('rewrite needs the whole history, and this clone is shallow: its oldest commits\' parents are missing, so they could not be rewritten; fetch with --unshallow first');
@@ -654,8 +664,9 @@ export function rewriteHistory(root, needles, decisions, { revs = ['--all'] } = 
   // stays while the commit it tags keeps its id. A commit to sign goes through commit-tree, which writes only an author and a
   // committer, so it is refused, before anything is written, when it carries any other header or an identity git cannot parse.
   const plans = new Map();
-  const unsigned = [];
+  const keyless = [];
   const unkept = [];
+  let unsigned = 0;
   for (const id of order) {
     const commit = parseCommit(commits.get(id));
     const tree = rewriteRoot(commit.tree);
@@ -665,12 +676,14 @@ export function rewriteHistory(root, needles, decisions, { revs = ['--all'] } = 
     const headers = commit.headers.filter((h) => !['tree', 'parent'].includes(h.key) && !SIGNATURES.has(h.key) && !(h.key === 'mergetag' && plans.get(/^mergetag object (\S+)/.exec(h.text)?.[1])?.changed));
     const author = identity(commit.headers.find((h) => h.key === 'author')?.text ?? '');
     const committer = identity(commit.headers.find((h) => h.key === 'committer')?.text ?? '');
-    const sign = changed && Boolean(user) && committer?.email === user;
-    if (sign && !key) unsigned.push(id);
+    const carried = changed && commit.headers.some((h) => SIGNATURES.has(h.key));
+    const sign = carried && Boolean(user) && committer?.email === user;
+    if (carried && !sign) unsigned++;
+    if (sign && !key) keyless.push(id);
     if (sign && (!author || headers.some((h) => !['author', 'committer'].includes(h.key)))) unkept.push(id);
     plans.set(id, { commit, tree, message, changed, sign, headers, author, committer });
   }
-  if (unsigned.length) throw new InputError('user.signingkey is unset, so the ' + unsigned.length + ' rewritten commit(s) ' + user + ' committed cannot be signed again; set it and run rewrite again. Nothing was written.');
+  if (keyless.length) throw new InputError('user.signingkey is unset, so the ' + keyless.length + ' signed commit(s) ' + user + ' committed cannot be signed again once rewritten; set it and run rewrite again. Nothing was written.');
   if (unkept.length) throw new InputError('signing the rewrite of ' + unkept.join(', ') + ' would drop a header or an identity git cannot write back; nothing was written');
 
   flush();
@@ -704,11 +717,13 @@ export function rewriteHistory(root, needles, decisions, { revs = ['--all'] } = 
   }
   flush();
 
-  const refs = listRefs(root).filter((ref) => !ref.symbolic && map[ref.target] && map[ref.target] !== ref.target).map((ref) => ({ ref: mask(ref.name, needles), kind: ref.kind, old: ref.target, new: map[ref.target], carries: refCarries(ref, needles, decisions) }));
+  // lease is the id the ref holds now, which update-ref and a push lease compare against: an annotated tag holds its tag
+  // object, not the commit old names.
+  const refs = listRefs(root).filter((ref) => !ref.symbolic && map[ref.target] && map[ref.target] !== ref.target).map((ref) => ({ ref: mask(ref.name, needles), kind: ref.kind, old: ref.target, new: map[ref.target], lease: ref.id, carries: refCarries(ref, needles, decisions), tagger: refTagger(ref, needles, decisions) }));
   const parentsOf = new Set(order.flatMap((id) => plans.get(id).commit.parents));
   const tips = order.filter((id) => !parentsOf.has(id)).map((id) => map[id]);
   const check = history(root, needles, { decisions, revs: tips });
-  return { revs, commits: order.length, rewritten, map, refs, signing: signed ? 'signed' : 'not needed', check };
+  return { revs, commits: order.length, rewritten, map, refs, signing: signed ? 'signed' : 'not needed', unsigned, check };
 }
 
 // A map is the JSON rewrite prints, or its bare old-to-new object.
@@ -816,22 +831,35 @@ function historyLines(needles, indent = '') {
     for (const id of e.messages) out.push(indent + '  message ' + id.slice(0, 12));
     for (const id of e.identities) out.push(indent + '  identity ' + id.slice(0, 12));
     for (const ref of e.refs) out.push(indent + '  ref ' + ref);
+    for (const ref of e.taggers) out.push(indent + '  tagger ' + ref);
   }
   return out;
 }
 
+const RESIDUE = 'author, committer and tagger identities: the residue a rewrite leaves because it keeps authorship (exit 4); replacing them is outside this run, done after the refs move and before anything is pushed';
+
 function formatHistory(result) {
   const out = historyLines(result.needles);
-  out.push(result.commits + ' commit(s) and ' + result.refs + ' ref(s) read from ' + (result.revs.length > 3 ? result.revs.length + ' revisions' : result.revs.join(' ')) + '; ' + result.needles.length + ' needle(s) found in history; nothing was rewritten');
-  if (result.needles.length) out.push('Removing them rewrites every listed commit and its descendants, so it is the repository\'s owner\'s decision: on their approval, node deid.mjs rewrite applies this decision file to past contents, paths and messages, moves no ref and prints the old-to-new map for /re0-git\'s ref move. Author and committer identities are kept as they are, and clones, forks and the host may keep serving the old commits.');
+  out.push(result.commits + ' commit(s) and ' + result.refs + ' ref(s) read from ' + (result.revs.length > 3 ? result.revs.length + ' revisions' : result.revs.join(' ')) + '; ' + result.open.length + ' needle(s) open in history, ' + result.residue.length + ' only in identities; nothing was rewritten');
+  const has = (key) => result.needles.some((e) => e[key].length);
+  if (has('content') || has('paths') || has('messages')) out.push('Removing the past contents, paths and messages rewrites every listed commit and its descendants, so it is the repository\'s owner\'s decision: on their approval, node deid.mjs rewrite applies this decision file to them, moves no ref and prints the old-to-new map for /re0-git\'s ref move.');
+  if (has('refs')) out.push('A listed ref\'s name or tag message is no commit\'s content: the repository\'s owner renames the ref or rewords the tag as it moves.');
+  if (has('identities') || has('taggers')) out.push('Identity and tagger lines list ' + RESIDUE + '.');
+  if (result.needles.length) out.push('Whatever is rewritten, other clones, forks and the host may keep serving the old commits.');
   return out.join('\n');
 }
 
+// What a rewrite leaves: open hits in the rewritten commits and in ref names or tag messages, and identity residue in their
+// authors, committers and taggers.
+const rewriteLeft = (result) => ({ open: result.check.open.length + result.refs.filter((r) => r.carries.length).length, residue: result.check.residue.length + result.refs.filter((r) => r.tagger.length).length });
+
 function formatRewrite(result) {
-  const out = ['rewrote ' + result.rewritten + ' of ' + result.commits + ' commit(s) read from ' + (result.revs.length > 3 ? result.revs.length + ' revisions' : result.revs.join(' ')) + '; ' + result.refs.length + ' ref(s) point at a rewritten commit; signing: ' + result.signing];
-  for (const r of result.refs) out.push('  ' + r.kind + ' ' + r.ref + ' ' + r.old.slice(0, 12) + ' -> ' + r.new.slice(0, 12) + (r.carries.length ? '  (its name or tag message still spells ' + r.carries.join(', ') + ')' : ''));
+  const out = ['rewrote ' + result.rewritten + ' of ' + result.commits + ' commit(s) read from ' + (result.revs.length > 3 ? result.revs.length + ' revisions' : result.revs.join(' ')) + '; ' + result.refs.length + ' ref(s) point at a rewritten commit; signing: ' + result.signing + (result.unsigned ? '; ' + result.unsigned + ' signed commit(s) someone other than user.email committed come back unsigned' : '')];
+  for (const r of result.refs) out.push('  ' + r.kind + ' ' + r.ref + ' ' + r.old.slice(0, 12) + ' -> ' + r.new.slice(0, 12) + (r.kind === 'remote-tracking' ? '  (the push moves it)' : '') + (r.carries.length ? '  (its name or tag message still spells ' + r.carries.join(', ') + ')' : '') + (r.tagger.length ? '  (its tagger spells ' + r.tagger.join(', ') + ')' : ''));
   if (result.check.needles.length) out.push('the rewritten commits still carry:', ...historyLines(result.check.needles, '  '));
-  else out.push('the rewritten commits carry no open needle');
+  else out.push('the rewritten commits carry no needle');
+  const left = rewriteLeft(result);
+  if (left.residue && !left.open) out.push('what is left is only ' + RESIDUE);
   out.push('no ref was moved: pass --json to keep the old-to-new map, which /re0-git\'s ref move takes; then run history over every ref and stale with the map');
   return out.join('\n');
 }
@@ -881,6 +909,7 @@ export function main(argv) {
     const revs = values.rev.length ? values.rev : ['--all'];
     let result;
     let open;
+    let residue = 0;
     let text;
     if (command === 'scan') {
       result = scan(root, needles, options);
@@ -892,11 +921,12 @@ export function main(argv) {
       text = formatApply(result);
     } else if (command === 'history') {
       result = history(root, needles, { decisions, revs });
-      open = result.needles.length;
+      open = result.open.length;
+      residue = result.residue.length;
       text = formatHistory(result);
     } else if (command === 'rewrite') {
       result = rewriteHistory(root, needles, decisions, { revs });
-      open = result.check.needles.length + result.refs.filter((r) => r.carries.length).length;
+      ({ open, residue } = rewriteLeft(result));
       text = formatRewrite(result);
     } else {
       result = stale(root, needles, loadMap(values.map), { write: values.write, exclude: options.exclude });
@@ -904,7 +934,7 @@ export function main(argv) {
       text = formatStale(result);
     }
     console.log(values.json ? JSON.stringify(result) : text);
-    return open ? 3 : 0;
+    return open ? 3 : residue ? 4 : 0;
   } catch (error) {
     if (error instanceof InputError) {
       console.error('deid: ' + error.message + '\n' + USAGE);
