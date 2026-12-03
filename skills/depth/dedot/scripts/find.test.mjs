@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtempSync, mkdirSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import { mkdtempSync, mkdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { spawnSync } from 'node:child_process';
@@ -93,6 +93,19 @@ test('single quotes, curly or straight, protect a dot, an apostrophe does not, a
   ].join('\n');
   const root = repo({ 'a.md': body });
   assert.deepEqual(spots(cli(root, 'a.md', '--json').json()), ['1:5:quote', '2:3:quote', '3:7:review', '4:1:bullet', '5:5:quote']);
+});
+
+test('a dot between two qualifiers in one pair of parentheses reaches review, and the skill proposes a comma there', () => {
+  const cases = [
+    { line: '자신의 엑스(X' + D + '옛 트위터) 계정에', span: '엑스(X' + D + '옛 트위터)', proposal: '엑스(X, 옛 트위터)' },
+    { line: '세계보건기구(WHO' + D + '1948년 설립)의 발표', span: '세계보건기구(WHO' + D + '1948년 설립)', proposal: '세계보건기구(WHO, 1948년 설립)' },
+  ];
+  const root = repo({ 'a.md': cases.map((c) => c.line).join('\n') + '\n' });
+  assert.deepEqual(spots(cli(root, 'a.md', '--json').json()), ['1:9:review', '2:11:review']);
+  for (const c of cases) assert.equal(c.span.replace(D, ', '), c.proposal);
+  const rule = readFileSync(join(skill, 'SKILL.md'), 'utf8').split('### Names and qualifiers')[1].split('\n### ')[0];
+  assert.match(rule, /two qualifiers[^.]*parentheses[^.]*comma/i);
+  assert.ok(rule.includes(cases[0].span + ' becomes ' + cases[0].proposal), 'the rule shows the founder case as its example');
 });
 
 test('a file that is not valid UTF-8 is named and left unscanned, never counted as holding no dots', () => {
