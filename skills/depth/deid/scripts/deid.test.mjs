@@ -451,7 +451,7 @@ test('rewrite applies the decision file to every past file, path and message, ke
   assert.match(text.out, /no ref was moved/);
 });
 
-test('rewrite gives each ref the id it holds for its lease and marks remote-tracking refs, so the hand move of step 9 goes through for branches and annotated tags', () => {
+test('rewrite gives each ref the id it holds for its lease and marks remote-tracking refs, so the hand move of step 10 goes through for branches and annotated tags', () => {
   const { root } = leaked();
   const origin = join(temp('deid-origin-'), 'origin.git');
   git(tmpdir(), 'init', '-q', '--bare', origin);
@@ -478,6 +478,101 @@ test('rewrite gives each ref the id it holds for its lease and marks remote-trac
   git(root, 'push', '-q', ...leases, 'origin', 'refs/tags/v1', 'refs/tags/light');
   for (const r of refs.filter((r) => r.kind !== 'remote-tracking')) assert.equal(git(origin, 'rev-parse', r.ref), git(root, 'rev-parse', r.ref), r.ref + ' reached the remote');
   for (const r of refs.filter((r) => r.kind === 'remote-tracking')) assert.equal(git(root, 'rev-parse', r.ref), r.new, r.ref + ' moved with its push');
+});
+
+// A needle entered in a local commit the remote never had: the remote's branch kept its id, so step 10's hand move has to find
+// a lease and a real ref name the map does not spell out.
+function aheadOfRemote() {
+  const root = tree({ 'a.txt': 'start\n' });
+  git(root, 'init', '-q');
+  git(root, 'add', '.');
+  git(root, 'commit', '-q', '-m', 'chore: start');
+  const origin = join(temp('deid-origin-'), 'origin.git');
+  git(tmpdir(), 'init', '-q', '--bare', origin);
+  git(root, 'remote', 'add', 'origin', origin);
+  git(root, 'push', '-q', 'origin', 'main');
+  writeFileSync(join(root, 'a.txt'), 'start\nJane Roe called\n');
+  git(root, 'commit', '-q', '-am', 'feat: notes');
+  return { root, origin, entered: git(root, 'rev-parse', 'HEAD') };
+}
+
+test('a ref named after a kept value arrives masked with carries empty, so step 10 reads the real name of every ref that shows a label', () => {
+  const { root, entered } = aheadOfRemote();
+  git(root, 'branch', 'by/janeroe-dev');
+  const needles = records('n.json', [...CLIENT, { label: 'person.handle', value: 'janeroe-dev' }]);
+  const decisions = records('d.json', [{ needle: 'person.handle', keep: 'public profile the owner chose' }, ...CLIENT_DECISIONS]);
+  const run = cli('rewrite', root, '--needles', needles, '--decisions', decisions, '--json');
+  assert.equal(run.status, 0, run.out);
+  assert.doesNotMatch(run.out, /janeroe/);
+  const entry = run.json().refs.find((r) => r.ref.includes('<person.handle>'));
+  assert.deepEqual([entry.ref, entry.kind, entry.carries], ['refs/heads/by/<person.handle>', 'ref', []], 'a kept value is masked in the name but carries nothing open');
+  const real = git(root, 'for-each-ref', '--points-at', entry.lease, '--format=%(refname)', 'refs/heads').split('\n').filter((name) => name !== 'refs/heads/main');
+  assert.deepEqual(real, ['refs/heads/by/janeroe-dev']);
+  git(root, 'update-ref', real[0], entry.new, entry.lease);
+  assert.equal(git(root, 'rev-parse', 'by/janeroe-dev'), entry.new);
+  assert.notEqual(entry.old, entry.new);
+  assert.equal(entry.old, entered);
+});
+
+test('a branch whose remote-tracking ref kept its id has no remote-tracking entry, and its push leases on that ref\'s current value', () => {
+  const { root, origin } = aheadOfRemote();
+  const pushed = git(root, 'rev-parse', 'refs/remotes/origin/main');
+  const run = cli('rewrite', root, '--needles', records('n.json', CLIENT), '--decisions', records('d.json', CLIENT_DECISIONS), '--json');
+  assert.equal(run.status, 0, run.out);
+  const { refs } = run.json();
+  assert.deepEqual(refs.map((r) => r.ref + ' ' + r.kind), ['refs/heads/main ref'], 'the remote\'s commit kept its id, so its remote-tracking ref is not listed');
+  const [main] = refs;
+  git(root, 'update-ref', main.ref, main.new, main.lease);
+  git(root, 'reset', '-q');
+  git(root, 'push', '-q', '--force-with-lease=refs/heads/main:' + pushed, 'origin', 'main');
+  assert.equal(git(origin, 'rev-parse', 'refs/heads/main'), main.new);
+  assert.equal(git(root, 'rev-parse', 'refs/remotes/origin/main'), main.new, 'the push moved the remote-tracking ref');
+});
+
+test('a branch behind its remote lists both entries, and step 10\'s containment check stops its push before the force drops the remote\'s commit', () => {
+  const { root, origin } = aheadOfRemote();
+  git(root, 'push', '-q', 'origin', 'main');
+  writeFileSync(join(root, 'b.txt'), 'teammate\n');
+  git(root, 'add', '.');
+  git(root, 'commit', '-q', '-m', 'feat: teammate work');
+  git(root, 'push', '-q', 'origin', 'main');
+  git(root, 'reset', '-q', '--hard', 'HEAD~1');
+  const run = cli('rewrite', root, '--needles', records('n.json', CLIENT), '--decisions', records('d.json', CLIENT_DECISIONS), '--json');
+  assert.equal(run.status, 0, run.out);
+  const entry = (name) => run.json().refs.find((r) => r.ref === name);
+  const [local, tracking] = [entry('refs/heads/main'), entry('refs/remotes/origin/main')];
+  assert.ok(local && tracking, 'both the branch and its remote-tracking ref sit on rewritten commits');
+  git(root, 'update-ref', local.ref, local.new, local.lease);
+  const contains = spawnSync('git', ['merge-base', '--is-ancestor', tracking.new, 'main'], { cwd: root, env });
+  assert.equal(contains.status, 1, 'the branch lacks the remote\'s commit, so it is not pushed');
+  git(root, 'merge', '-q', '--ff-only', tracking.new);
+  assert.equal(spawnSync('git', ['merge-base', '--is-ancestor', tracking.new, 'main'], { cwd: root, env }).status, 0);
+  git(root, 'push', '-q', '--force-with-lease=refs/heads/main:' + tracking.old, 'origin', 'main');
+  assert.equal(git(origin, 'rev-parse', 'refs/heads/main'), tracking.new, 'the remote keeps the teammate\'s commit, rewritten');
+});
+
+test('a tag of a tag leases on its outer tag, and step 10\'s recipe remakes it pointing straight at the new commit', () => {
+  const { root, entered } = aheadOfRemote();
+  git(root, 'tag', '-a', 'inner', '-m', 'inner tag');
+  git(root, 'tag', '-a', 'outer', 'inner', '-m', 'outer tag');
+  const run = cli('rewrite', root, '--needles', records('n.json', CLIENT), '--decisions', records('d.json', CLIENT_DECISIONS), '--json');
+  assert.equal(run.status, 0, run.out);
+  const outer = run.json().refs.find((r) => r.ref === 'refs/tags/outer');
+  assert.deepEqual([outer.kind, outer.old, outer.lease], ['annotated tag', entered, git(root, 'rev-parse', 'refs/tags/outer')]);
+  const input = (git(root, 'cat-file', 'tag', outer.lease) + '\n').replace(/^object \S+/, 'object ' + outer.new).replace(/^type \S+$/m, 'type commit');
+  const made = spawnSync('git', ['mktag'], { cwd: root, input, encoding: 'utf8', env });
+  assert.equal(made.status, 0, made.stderr);
+  git(root, 'update-ref', outer.ref, made.stdout.trim(), outer.lease);
+  assert.equal(git(root, 'cat-file', 'tag', 'outer') + '\n', input, 'the outer tag keeps its tagger, date and message');
+  assert.equal(git(root, 'rev-parse', 'outer^{}'), outer.new);
+  assert.match(git(root, 'cat-file', 'tag', 'outer'), /^type commit$/m, 'the inner tag is left out');
+});
+
+test('the script header names every exit code the CLI returns, the identity residue 4 included', () => {
+  const source = readFileSync(join(skill, 'scripts', 'deid.mjs'), 'utf8').replace(/\r\n/g, '\n');
+  const exits = source.match(/\/\/ Exit codes:([\s\S]*?)\n(?!\/\/)/)[1].replace(/\n\/\/ ?/g, ' ');
+  for (const code of ['0', '2', '3', '4']) assert.match(exits, new RegExp('(?:^|;)\\s*' + code + ' '), 'exit ' + code + ' is named');
+  assert.match(exits, /(?:^|;)\s*4 [^;]*identit[^;]*\(history, rewrite\)/, 'exit 4 says what it means and which commands return it');
 });
 
 test('rewrite leaves what no decision or encoding lets it change, names refs whose name or tag message still spells a needle, and exits 3', () => {
