@@ -4,16 +4,19 @@
 // A candidate is a lead for a reader, never a verdict: the skill decides whether it reaches the real path and what it is.
 // Test paths are read from the scanned file's repository root (the nearest folder above it holding .git), else from the
 // working directory when the file sits inside it, else from the parent of the argument that reached it.
-// Usage: node scan.mjs <paths...> [--test-glob <glob>]... [--json]
-// Exit codes: 0 no candidate; 3 one or more candidates; 4 every file read as a test path, so nothing was scanned;
-// 2 usage or an unreadable input.
+// With --deployed the paths hold files as a deployment serves them (bundles, public files, saved headers): every text file
+// is read, whatever its name or folder, for the hosts it names, since a build can inline a host its source reads from a
+// variable.
+// Usage: node scan.mjs <paths...> [--test-glob <glob>]... [--json] | node scan.mjs <paths...> --deployed [--json]
+// Exit codes: 0 no candidate; 3 one or more candidates; 4 nothing was scanned, every file having read as a test path
+// (or, with --deployed, no text file being found); 2 usage or an unreadable input.
 import { existsSync, readFileSync, readdirSync, realpathSync, statSync } from 'node:fs';
 import { dirname, extname, isAbsolute, join, relative, resolve, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { parseArgs } from 'node:util';
 
-const USAGE = 'usage: node scan.mjs <paths...> [--test-glob <glob>]... [--json]';
-export const KINDS = Object.freeze(['mock-import', 'double-name', 'not-implemented', 'swallow', 'fail-open', 'placeholder-return', 'dev-default', 'placeholder-host']);
+const USAGE = 'usage: node scan.mjs <paths...> [--test-glob <glob>]... [--json]\n       node scan.mjs <paths...> --deployed [--json]';
+export const KINDS = Object.freeze(['mock-import', 'double-name', 'not-implemented', 'swallow', 'fail-open', 'placeholder-return', 'dev-default', 'placeholder-host', 'dev-host']);
 
 export class InputError extends Error {}
 
@@ -78,6 +81,39 @@ const fallbackKind = (name, value) => {
   if (DEV_VALUE.test(value) || (SECRET_NAME.test(name) && value !== '')) return 'dev-default';
   return PLACEHOLDER_HOST.test(value) ? 'placeholder-host' : null;
 };
+
+// A host named in a served file: the name after // (also written \/\/ inside JSON), or a bare loopback name.
+const LABEL = '[a-z0-9](?:[a-z0-9-]*[a-z0-9])?';
+const SERVED_HOST = new RegExp('(?<=//|\\\\/\\\\/)(?:\\[::1\\]|' + LABEL + '(?:\\.' + LABEL + ')*)|(?<![\\w.-])(?:localhost|127\\.0\\.0\\.1|0\\.0\\.0\\.0)(?![\\w-])', 'gi');
+// A host that answers only on the machine or network it runs from (RFC 6761 and RFC 6762 names included).
+const LOCAL_HOST = /^(?:localhost|127\.0\.0\.1|0\.0\.0\.0|\[::1\])$|\.(?:localhost|local|test)$/i;
+// A host whose name carries a development label as a whole word between dots or hyphens, short of its last label, since
+// a top-level domain such as .dev names no development host.
+const DEV_LABEL = /(?:^|[.-])(?:dev|development|staging|stage|test|testing|tmp|temp|preview|sandbox)(?=[.-]|\d)/i;
+
+// The kind a host in a served file earns: a development host for a local or development-labelled name, a placeholder host
+// for a reserved documentation host, else none. A dotless name after // is a path or a comment, never a host.
+const servedHostKind = (host) => {
+  if (LOCAL_HOST.test(host)) return 'dev-host';
+  if (!host.includes('.')) return null;
+  if (PLACEHOLDER_HOST.test(host)) return 'placeholder-host';
+  return DEV_LABEL.test(host) ? 'dev-host' : null;
+};
+
+// Every local, development or documentation host a served file names. A minified file is one long line, so each hit
+// carries its host and the text around it rather than the whole line.
+export function scanServed(text) {
+  const starts = [0];
+  for (let i = 0; i < text.length; i++) if (text[i] === '\n') starts.push(i + 1);
+  const hits = [];
+  for (const m of text.matchAll(SERVED_HOST)) {
+    const kind = servedHostKind(m[0]);
+    if (!kind) continue;
+    const around = text.slice(Math.max(0, m.index - 60), m.index + m[0].length + 60).replace(/\s+/g, ' ').trim();
+    hits.push({ line: lineOf(starts, m.index), kind, host: m[0], evidence: around });
+  }
+  return hits;
+}
 
 const LINE_RULES = [
   ['mock-import', /\bunittest\.mock\b|^\s*from\s+unittest\s+import\s+.*\bmock\b|^\s*(?:import|from)\s+mock\b/],
@@ -308,43 +344,52 @@ const readable = (what, read) => {
   }
 };
 
-function walk(dir, files) {
+// Source files under the scope, or, for a deployment, every file but those under .git.
+function walk(dir, files, deployed) {
   for (const entry of readable(dir, () => readdirSync(dir, { withFileTypes: true }))) {
     const full = resolve(dir, entry.name);
     if (entry.isDirectory()) {
-      if (!SKIP_DIRS.has(entry.name)) walk(full, files);
-    } else if (entry.isFile() && SOURCE.has(extname(entry.name))) files.push(full);
+      if (deployed ? entry.name !== '.git' : !SKIP_DIRS.has(entry.name)) walk(full, files, deployed);
+    } else if (entry.isFile() && (deployed || SOURCE.has(extname(entry.name)))) files.push(full);
   }
 }
 
-export function scan(paths, { testGlobs = [] } = {}) {
+export function scan(paths, { testGlobs = [], deployed = false } = {}) {
   const candidates = [];
   let scanned = 0;
   let testFiles = 0;
+  let binaryFiles = 0;
   for (const raw of paths) {
     const arg = resolve(raw);
     if (!existsSync(arg)) throw new InputError('no such path: ' + raw);
     const isDir = statSync(arg).isDirectory();
     const root = repositoryRoot(isDir ? arg : dirname(arg));
     const files = [];
-    if (isDir) walk(arg, files);
+    if (isDir) walk(arg, files, deployed);
     else files.push(arg);
     for (const file of files.sort()) {
-      if (isTestPath(conventionPath(file, arg, root), testGlobs)) {
+      if (!deployed && isTestPath(conventionPath(file, arg, root), testGlobs)) {
         testFiles++;
         continue;
       }
+      const bytes = readable(file, () => readFileSync(file));
+      if (deployed && bytes.includes(0)) {
+        binaryFiles++;
+        continue;
+      }
       scanned++;
-      const text = readable(file, () => readFileSync(file, 'utf8'));
-      for (const hit of scanText(text, extname(file))) candidates.push({ file: shownPath(file), ...hit });
+      const text = bytes.toString('utf8');
+      const hits = deployed ? scanServed(text) : scanText(text, extname(file));
+      for (const hit of hits) candidates.push({ file: shownPath(file), ...hit });
     }
   }
-  return { scanned, testFiles, testGlobs, candidates };
+  return deployed ? { scanned, binaryFiles, deployed, candidates } : { scanned, testFiles, testGlobs, candidates };
 }
 
 export function format(result) {
   const out = result.candidates.map((c) => c.file + ':' + c.line + '  ' + c.kind + '  ' + c.evidence);
-  out.push(result.candidates.length + ' candidate(s) in ' + result.scanned + ' file(s); ' + result.testFiles + ' test file(s) skipped');
+  const skipped = result.deployed ? result.binaryFiles + ' binary file(s) skipped' : result.testFiles + ' test file(s) skipped';
+  out.push(result.candidates.length + ' candidate(s) in ' + result.scanned + ' file(s); ' + skipped);
   return out.join('\n');
 }
 
@@ -353,7 +398,7 @@ export function main(argv) {
   let positionals;
   try {
     ({ values, positionals } = parseArgs({ args: argv, allowPositionals: true, options: {
-      'test-glob': { type: 'string', multiple: true, default: [] }, json: { type: 'boolean' }, help: { type: 'boolean' },
+      'test-glob': { type: 'string', multiple: true, default: [] }, deployed: { type: 'boolean' }, json: { type: 'boolean' }, help: { type: 'boolean' },
     } }));
   } catch (error) {
     if (typeof error.code === 'string' && error.code.startsWith('ERR_PARSE_ARGS')) {
@@ -370,9 +415,13 @@ export function main(argv) {
     console.error('name at least one file or directory\n' + USAGE);
     return 2;
   }
+  if (values.deployed && values['test-glob'].length) {
+    console.error('a deployed scope has no test paths, so --deployed takes no --test-glob\n' + USAGE);
+    return 2;
+  }
   let result;
   try {
-    result = scan(positionals, { testGlobs: values['test-glob'] });
+    result = scan(positionals, { testGlobs: values['test-glob'], deployed: values.deployed });
   } catch (error) {
     if (error instanceof InputError) {
       console.error('scan: ' + error.message + '\n' + USAGE);
@@ -382,6 +431,10 @@ export function main(argv) {
   }
   console.log(values.json ? JSON.stringify(result) : format(result));
   if (result.candidates.length) return 3;
+  if (result.deployed && !result.scanned) {
+    console.error('scan: no text file in scope (' + result.binaryFiles + ' binary), so nothing was scanned; save the served text files (bundles, public files, headers) and scan those');
+    return 4;
+  }
   if (result.testFiles && !result.scanned) {
     console.error('scan: every file in scope read as a test path, so nothing was scanned; run from the repository root and check each --test-glob');
     return 4;
