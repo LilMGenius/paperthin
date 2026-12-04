@@ -92,6 +92,8 @@ function check(root) {
     }
   }
 
+  checkAgentPlugin(root, plugin, json, problems);
+
   const descriptions = [json('package.json').description, plugin.description];
   if (descriptions[0] !== descriptions[1]) problems.push(problem('.claude-plugin/plugin.json', 0, 'description differs from package.json; the brand one-liner is one sentence in both'));
   // A Claude Code plugin is refetched only when its version changes, so plugin.json carries package.json's version; marketplace.json lists this one plugin from the repository root.
@@ -108,6 +110,29 @@ function check(root) {
   }
   if (isFile(root, '.npmignore')) problems.push(problem('.npmignore', 0, 'publishing reads .gitignore; an .npmignore replaces it and ships the *.local files'));
   return problems;
+}
+
+// Kiro and other Agent Plugins 1.0.0 clients read plugin.json at the plugin root (https://agent-plugins.org/specification, sections 5.1 to 5.5) and reject the plugin on any schema violation but an
+// unknown field, fetching no schema while loading, so the rules are held here offline. The schema allows no skills field: a client finds skills only as skills/<name>/SKILL.md.
+// Kiro's registry wants author.name, keywords and license besides (https://kiro.dev/docs/powers/create/); keywords and license are package.json's, and the rest follows the Claude manifest.
+const AGENT_PLUGIN = 'plugin.json';
+const AGENT_PLUGIN_SCHEMA = 'https://agent-plugins.org/schemas/1.0.0/plugin.schema.json';
+const AGENT_PLUGIN_FIELDS = ['$schema', 'name', 'version', 'description', 'author', 'homepage', 'repository', 'license', 'keywords', 'extensions'];
+
+function checkAgentPlugin(root, plugin, json, problems) {
+  if (!isFile(root, AGENT_PLUGIN)) return problems.push(problem(AGENT_PLUGIN, 0, 'missing; Kiro and other Agent Plugins clients read the manifest at the repository root'));
+  const manifest = json(AGENT_PLUGIN);
+  const pkg = json('package.json');
+  const say = (message) => problems.push(problem(AGENT_PLUGIN, 0, message));
+  if (manifest.$schema !== AGENT_PLUGIN_SCHEMA) say('$schema must be ' + AGENT_PLUGIN_SCHEMA);
+  for (const key of Object.keys(manifest).filter((key) => !AGENT_PLUGIN_FIELDS.includes(key))) say('field ' + key + ' is not in the Agent Plugins schema');
+  if (typeof manifest.name !== 'string' || manifest.name.length > 64 || !/^(?!.*(?:--|\.\.))[a-z0-9](?:[a-z0-9.-]*[a-z0-9])?$/.test(manifest.name)) say('name must be 1 to 64 lowercase letters, digits, hyphens or periods, alphanumeric at both ends, with no doubled hyphen or period');
+  for (const key of ['name', 'version', 'description']) if (manifest[key] !== plugin[key]) say(key + ' differs from the Claude plugin ' + key);
+  for (const key of ['homepage', 'repository']) if (manifest[key] !== undefined && typeof manifest[key] !== 'string') say(key + ' must be a string');
+  const author = manifest.author;
+  if (!author || typeof author !== 'object' || Array.isArray(author) || typeof author.name !== 'string' || !author.name || Object.entries(author).some(([key, value]) => !['name', 'email', 'url'].includes(key) || typeof value !== 'string')) say('author must be an object with a name, and only name, email and url as strings');
+  if (!Array.isArray(manifest.keywords) || !manifest.keywords.length || JSON.stringify(manifest.keywords) !== JSON.stringify(pkg.keywords)) say('keywords must be package.json keywords in the same order');
+  if (typeof manifest.license !== 'string' || manifest.license !== pkg.license) say('license must be package.json license');
 }
 
 // Translations translate the lane names, so each lane's word is the one most of its rows carry, and a row off its lane's word fails.
