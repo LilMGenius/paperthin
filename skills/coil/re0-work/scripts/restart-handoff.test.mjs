@@ -91,6 +91,68 @@ test('--snapshot-only prints a handoff whose archive branch sits at the old tip 
   assert.equal(spawnSync('git', ['-C', f.remote, 'merge-base', '--is-ancestor', f.oldTip, 'main']).status, 1, 'restart main shares no history with the old tip');
 });
 
+test('with no --archive-name the archive branch is archive/<stamp> in the check, the inventory and the block', () => {
+  const f = fixture();
+  const snap = join(f.root, 'snap');
+  const run = cli('--repo', f.repo, '--prepared', f.prepared, '--snapshot-only', '--snapshot', snap);
+  assert.equal(run.status, 0, run.stderr);
+  assert.match(run.stderr, /PASS: archive branch name unused locally and remotely: archive\/20260102-030405/);
+  assert.match(readFileSync(join(snap, 'RESTART-INVENTORY.md'), 'utf8'), /archived as archive\/20260102-030405;/);
+  assert.match(run.stdout, /^git branch 'archive\/20260102-030405' /m);
+  assert.match(run.stdout, /^git push 'origin' 'refs\/heads\/archive\/20260102-030405:refs\/heads\/archive\/20260102-030405'$/m);
+});
+
+test('--archive-name puts the name where archive stands, in the check, the inventory and every line of the block', { skip: !hasSh && 'sh is not available' }, () => {
+  const f = fixture();
+  const snap = join(f.root, 'snap');
+  const run = cli('--repo', f.repo, '--prepared', f.prepared, '--snapshot-only', '--snapshot', snap, '--archive-name', 'widget-sites');
+  assert.equal(run.status, 0, run.stderr);
+  assert.match(run.stderr, /PASS: archive branch name unused locally and remotely: widget-sites\/20260102-030405/);
+  assert.match(readFileSync(join(snap, 'RESTART-INVENTORY.md'), 'utf8'), /archived as widget-sites\/20260102-030405;/);
+  assert.doesNotMatch(run.stdout, /archive\//);
+  const script = join(f.root, 'handoff.sh');
+  writeFileSync(script, run.stdout);
+  const ran = spawnSync('sh', [script], { encoding: 'utf8' });
+  assert.equal(ran.status, 0, ran.stderr + ran.stdout);
+  assert.equal(git(f.remote, 'rev-parse', 'refs/heads/widget-sites/20260102-030405'), f.oldTip);
+  assert.equal(git(f.remote, 'branch', '--list', ARCHIVE), '');
+});
+
+test('a named archive whose branch, or a branch holding its name, already exists fails the unused-name check with exit 2', () => {
+  for (const taken of ['widget-sites/20260102-030405', 'widget-sites']) {
+    const f = fixture();
+    git(f.repo, 'branch', taken);
+    const run = cli('--repo', f.repo, '--prepared', f.prepared, '--snapshot-only', '--snapshot', join(f.root, 'snap'), '--archive-name', 'widget-sites');
+    assert.equal(run.status, 2, `${taken}: ${run.stderr}`);
+    assert.match(run.stderr, /FAIL: archive branch name unused locally and remotely: widget-sites\/20260102-030405/);
+    assert.equal(run.stdout, '');
+  }
+});
+
+test('an archive name with a slash is a usage error and exits 1', () => {
+  const f = fixture();
+  const run = cli('--repo', f.repo, '--prepared', f.prepared, '--snapshot-only', '--archive-name', 'sites/widget');
+  assert.equal(run.status, 1, run.stderr);
+  assert.match(run.stderr, /--archive-name takes one segment/);
+  assert.equal(run.stdout, '');
+});
+
+test('an uppercase archive name, or one that is main or the restart branch, is a usage error and exits 1', () => {
+  const f = fixture();
+  for (const [args, refusal] of [
+    [['--archive-name', 'Widget-Sites'], /--archive-name takes one segment .*: Widget-Sites/],
+    [['--archive-name=-widget'], /--archive-name takes one segment .*: -widget/],
+    [['--archive-name', 'main'], /--archive-name cannot be main or the restart branch.*: main/],
+    [['--archive-name', 'restart-v0'], /--archive-name cannot be main or the restart branch.*: restart-v0/],
+    [['--archive-name', 'fresh-start', '--restart-branch', 'fresh-start'], /--archive-name cannot be main or the restart branch.*: fresh-start/],
+  ]) {
+    const run = cli('--repo', f.repo, '--prepared', f.prepared, '--snapshot-only', ...args);
+    assert.equal(run.status, 1, `${args.join(' ')}: ${run.stderr}`);
+    assert.match(run.stderr, refusal);
+    assert.equal(run.stdout, '');
+  }
+});
+
 test('a dirty checkout is refused with exit 2 and prints no handoff', () => {
   const f = fixture();
   writeFileSync(join(f.repo, 'old.txt'), 'edited\n');

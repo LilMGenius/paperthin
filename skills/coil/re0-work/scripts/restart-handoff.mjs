@@ -5,7 +5,7 @@ import { basename, dirname, isAbsolute, join, relative, resolve, sep } from 'nod
 import { spawnSync } from 'node:child_process';
 import { parseArgs } from 'node:util';
 
-const usage = 'Usage: node restart-handoff.mjs --repo <path> (--prepared <directory> | --prepared-branch <ref>) [--remote origin] [--ledger <glob, file or folder>] [--leave <path>=<reason>] [--snapshot-only] [--snapshot <directory>] [--restart-branch restart-v0] [--archive-message <message>] [--restart-message <message>]\nEvery store the checkout ignores is carried by --ledger or left by --leave, and RESTART-INVENTORY.md in the snapshot records each one.\nExit codes: 0 handoff printed (or --help), 2 precondition failed, 1 usage. Preconditions go to stderr; executable handoff goes to stdout.';
+const usage = 'Usage: node restart-handoff.mjs --repo <path> (--prepared <directory> | --prepared-branch <ref>) [--remote origin] [--ledger <glob, file or folder>] [--leave <path>=<reason>] [--snapshot-only] [--snapshot <directory>] [--restart-branch restart-v0] [--archive-name <name>] [--archive-message <message>] [--restart-message <message>]\nEvery store the checkout ignores is carried by --ledger or left by --leave, and RESTART-INVENTORY.md in the snapshot records each one.\nExit codes: 0 handoff printed (or --help), 2 precondition failed, 1 usage. Preconditions go to stderr; executable handoff goes to stdout.';
 const defaultArchiveMessage = 'chore(archive): keep the ledgers of the replaced line';
 const defaultRestartMessage = 'feat(v0.1.0): restart from proven contracts';
 const inventoryName = 'RESTART-INVENTORY.md';
@@ -25,7 +25,7 @@ try {
     ledger: { type: 'string', multiple: true, default: [] },
     leave: { type: 'string', multiple: true, default: [] },
     'snapshot-only': { type: 'boolean', default: false }, snapshot: { type: 'string' },
-    'restart-branch': { type: 'string' },
+    'restart-branch': { type: 'string' }, 'archive-name': { type: 'string' },
     'archive-message': { type: 'string' }, 'restart-message': { type: 'string' },
     help: { type: 'boolean' },
   } }).values;
@@ -41,6 +41,13 @@ try {
   }
   if (options['snapshot-only'] && options['archive-message']) {
     throw new Error('--archive-message does not apply with --snapshot-only, which makes no archive commit.');
+  }
+  const name = options['archive-name'];
+  if (name !== undefined && !/^[a-z0-9][a-z0-9-]*$/.test(name)) {
+    throw new Error(`--archive-name takes one segment of lowercase letters, digits and hyphens, not starting with a hyphen: ${name}`);
+  }
+  if (name !== undefined && ['main', options['prepared-branch'] ?? options['restart-branch'] ?? 'restart-v0'].includes(name)) {
+    throw new Error(`--archive-name cannot be main or the restart branch, since the archive branch would sit under that branch's name: ${name}`);
   }
   options.leave = options.leave.map(entry => {
     const at = entry.indexOf('=');
@@ -83,7 +90,8 @@ try {
   }
   const oldTip = git('rev-parse', '--verify', 'refs/heads/main');
   const timestamp = git('log', '-1', '--date=format:%Y%m%d-%H%M%S', '--format=%cd', oldTip);
-  const archive = `archive/${timestamp}`;
+  const archiveName = options['archive-name'] ?? 'archive';
+  const archive = `${archiveName}/${timestamp}`;
   const snapshotOnly = options['snapshot-only'];
   const branchMode = Boolean(options['prepared-branch']);
   const restart = options['restart-branch'] ?? 'restart-v0';
@@ -93,7 +101,9 @@ try {
     return [ref, tip];
   }));
   check(git('status', '--porcelain') === '', 'working tree has no pending changes (git status --porcelain empty)');
-  check(git('for-each-ref', '--format=%(refname)', `refs/heads/${archive}`) === '' && !remoteRefs.has(`refs/heads/${archive}`), `archive branch name unused locally and remotely: ${archive}`);
+  // A branch named as the archive's first segment would hold its place too, so git could not create the archive beside it.
+  const unused = ref => run('rev-parse', '--verify', '--quiet', ref).status !== 0 && !remoteRefs.has(ref);
+  check(unused(`refs/heads/${archive}`) && unused(`refs/heads/${archiveName}`), `archive branch name unused locally and remotely: ${archive}`);
   check(remoteRefs.get('refs/heads/main') === oldTip, `remote main tip matches recorded old tip ${oldTip}; remote main=${remoteRefs.get('refs/heads/main') ?? 'missing'}${remoteRefs.get('refs/heads/main') === oldTip ? '' : ' (mismatch)'}`);
 
   const hook = resolve(repo, git('rev-parse', '--git-path', 'hooks/commit-msg'));
