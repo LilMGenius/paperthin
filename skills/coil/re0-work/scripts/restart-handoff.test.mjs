@@ -230,6 +230,21 @@ test('a ledger under docs/ named in another case is still refused on a case-inse
   }
 });
 
+test('a ledger under a tracked docs folder spelled Docs/ on disk is refused with exit 2', () => {
+  const f = fixture({ stores: true });
+  mkdirSync(join(f.repo, 'Docs'));
+  writeFileSync(join(f.repo, 'Docs', 'guide.md'), 'guide\n');
+  git(f.repo, 'add', 'Docs/guide.md');
+  git(f.repo, 'commit', '-m', 'docs');
+  git(f.repo, 'push', 'origin', 'main');
+  writeFileSync(join(f.repo, 'Docs', 'memo.local.md'), 'memo\n');
+  const run = cli('--repo', f.repo, '--prepared', f.prepared, '--snapshot-only', '--snapshot', join(f.root, 'snap'),
+    '--ledger', 'Docs/memo.local.md', '--ledger', 'TODO.local.md', '--leave', 'notes=probe', '--leave', 'node_modules=installed dependencies');
+  assert.equal(run.status, 2, run.stderr);
+  assert.match(run.stderr, /FAIL: Ledger cannot be carried under docs\/: Docs\/memo\.local\.md/);
+  assert.equal(run.stdout, '');
+});
+
 test('a ledger named in another case on a case-insensitive checkout is counted as carried in the inventory', { skip: !caseInsensitive && 'the filesystem tells names apart by case' }, () => {
   const f = fixture({ stores: true });
   const snap = join(f.root, 'snap');

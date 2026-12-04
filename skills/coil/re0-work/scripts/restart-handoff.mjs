@@ -171,7 +171,8 @@ try {
       if (!inside(repo, path) || !inside(repo, realpathSync(path)) || !lstatSync(path).isFile()) {
         throw new Error(`Ledger must be a regular file inside the checkout: ${name}`);
       }
-      if (name.startsWith('docs/')) throw new Error(`Ledger cannot be carried under docs/: ${name}`);
+      // A docs folder spelled in any case holds the docs the live line tracks.
+      if (name.toLowerCase().startsWith('docs/')) throw new Error(`Ledger cannot be carried under docs/: ${name}`);
       if (name === inventoryName) throw new Error(`Ledger cannot take the inventory's name: ${name}`);
       git('check-ignore', '--quiet', '--', name);
       ledgers.add(name);
