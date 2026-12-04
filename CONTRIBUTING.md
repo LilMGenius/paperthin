@@ -36,5 +36,6 @@ Every pull request is opened against `main` and lands there as its own commits, 
 ## Before you push
 
 - Write each commit message in the form [AGENTS.md#commit-messages](./AGENTS.md#commit-messages) describes; CI checks it.
+- Your commits need no signature: the maintainer signs the release commit and its tag, and your commits land as you made them.
 - Run `git config core.hooksPath hooks` once in your clone, so the repository's commit-msg hook refuses a message out of form when you commit, before CI does.
 - Run `npm ci` once, then make sure `npm test` and `npm run check` both pass.
