@@ -45,6 +45,14 @@ test('a jest.mock on the real path is a candidate, the same call under tests/ is
   assert.equal(run.json().testFiles, 1);
 });
 
+test('a fixture folder of any spelling is a test path, so a double kept there is no candidate', () => {
+  const body = "jest.mock('./mailer');\n";
+  const root = repo({ 'src/notify.js': body, 'src/__fixtures__/notify.js': body, 'fixtures/notify.js': body, 'spec/notify.js': body });
+  const run = cli(root, '.', '--json');
+  assert.deepEqual(found(run), ['src/notify.js:1:mock-import']);
+  assert.equal(run.json().testFiles, 3);
+});
+
 test('a catch that returns an empty list is a candidate, one that logs and rethrows is not', () => {
   const root = repo({
     'src/load.js': 'export function load(read) {\n  try {\n    return read();\n  } catch (e) { return [] }\n}\n',

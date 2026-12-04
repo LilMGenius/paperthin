@@ -22,7 +22,9 @@ export class InputError extends Error {}
 
 const SKIP_DIRS = new Set(['.git', 'node_modules', 'dist', 'build']);
 const SOURCE = new Set(['.js', '.mjs', '.cjs', '.jsx', '.ts', '.mts', '.cts', '.tsx', '.py', '.go', '.java', '.kt', '.kts', '.scala', '.cs', '.rb', '.rs', '.php', '.swift']);
-const TEST_DIRS = new Set(['test', 'tests', '__tests__', 'spec', 'fixtures']);
+// The folders whose files are tests or their fixtures, never a real path. The same list as re0-readme's audit.mjs;
+// paperthin's scripts/gates/guide.test.cjs fails when the two differ.
+const TEST_DIRS = new Set(['test', 'tests', '__tests__', 'spec', 'fixtures', '__fixtures__']);
 const TEST_FILES = [/\.test\.[^/]+$/, /\.spec\.[^/]+$/, /^test_[^/]*\.py$/, /_test\.py$/, /_test\.go$/, /^conftest\.py$/];
 
 // A glob without a slash matches any one path segment, as in .gitignore; with a slash it matches the whole path.
