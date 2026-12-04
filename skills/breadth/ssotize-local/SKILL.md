@@ -1,6 +1,6 @@
 ---
 name: ssotize-local
-description: "Consolidate duplicate files or directories into one canonical home after approval, held as an identity by this machine's filesystem: hardlink, symlink, junction, or bind mount, with bytes, ACLs, owner and mode, named streams, xattrs and kept timestamps preserved. Use when consumers need the same bytes at several paths and textual references cannot serve them, when asked to hardlink, symlink, junction or bind-mount duplicate copies, or to dedupe identical files or trees on disk without breaking their readers."
+description: "Consolidate duplicate files or trees into one home on disk when several paths need the same bytes and a textual reference cannot serve them. After approval it holds them as an identity by this machine's filesystem: hardlink, symlink, junction, or bind mount, with bytes, ACLs, owner and mode, named streams, xattrs and kept timestamps preserved. Also use when asked to hardlink, symlink, junction or bind-mount duplicate copies, or to dedupe identical files or trees on disk without breaking their readers."
 ---
 
 Give duplicated files or trees one canonical home and make every other path a filesystem identity of it, after an audit and an approval.

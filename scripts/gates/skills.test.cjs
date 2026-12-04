@@ -53,6 +53,20 @@ test('a user-invoked description with "Use when" triggers fails', (t) => {
   assert.match(run(t, edit('skills/breadth/re0-upgrade/SKILL.md', (text) => text.replace('Install the current catalog.', 'Install. Use when asked.'))).join(), /user-invoked description/);
 });
 
+test('a model-invoked description fails unless it says when to use it within its first 150 characters', (t) => {
+  const description = (text) => edit('skills/depth/foo/SKILL.md', (body) => body.replace('Do foo. Use when foo is due.', text));
+  const late = 'Do foo to every foo in the tree, its folders and its files, one at a time and in the order they were written, whatever their kind or size';
+  const when = /SKILL\.md:3: a model-invoked description says when to use it within its first 150 characters/;
+  assert.match(run(t, description('Do foo to every foo there is.')).join(), when);
+  assert.match(run(t, description(late + '. Use when foo is due.')).join(), when);
+  assert.match(run(t, description(late.slice(0, 134) + '. Use when foo is due.')).join(), when, 'a clause the window cuts mid-word');
+  assert.match(run(t, description('Merge every foo into one after approval, and replace the rest.')).join(), when, 'after mid-sentence is a step, not an occasion');
+  for (const text of ['When foo is due, do foo.', 'After a build, do foo.', 'Do foo before it ships.', 'Do foo; use when foo is due.', 'Do foo. Use for long foo runs.', late.slice(0, 120) + '. Use when foo is due.']) {
+    assert.deepEqual(run(t, description(text)), [], text);
+  }
+  assert.deepEqual(run(t, edit('skills/breadth/re0-upgrade/SKILL.md', (text) => text.replace('Install the current catalog.', 'Install every skill of the catalog.'))), [], 'a user-invoked description carries no trigger');
+});
+
 test('a Skill tool call naming a user-invoked skill fails, and one naming a model-invoked skill passes', (t) => {
   assert.match(run(t, fooCalls('re0-upgrade')).join(), /SKILL\.md:\d+: calls the Skill tool with "re0-upgrade", which is user-invoked/);
   assert.deepEqual(run(t, { ...fooCalls('bar'), ...BAR }), []);

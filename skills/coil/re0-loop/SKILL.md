@@ -1,6 +1,6 @@
 ---
 name: re0-loop
-description: "Run repeated laps of build, real-surface drive, memo and a keep, iterate or restart decision while preserving learning and letting code die. Use for long agentic projects where progress must be measured by gate-cleared output, reusable parts, and eliminated anti-patterns rather than hours spent or features accumulated."
+description: "Run laps of build, real-surface drive, memo and a keep, iterate or restart call when a long agentic project must show progress in gate-cleared output. Progress counts as gate-cleared output, reusable parts and eliminated anti-patterns, never hours spent or features accumulated; each lap keeps the learning and lets the code die."
 ---
 
 Run a long project through repeated laps of the coil cycle so learning compounds and code is free to die.

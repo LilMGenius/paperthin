@@ -1,6 +1,6 @@
 ---
 name: re0-work
-description: "Restart a project or artifact from v0 while preserving only proven lessons, contracts, gates, vocabulary, real-surface tests, and negative corpus. Use when the foundation is wrong, accumulated code is misleading progress, or a new pass should learn from the old one without inheriting its accidental architecture. Not for sound work that needs a targeted fix, a cleanup of commit history, or a release."
+description: "Restart a project or artifact from v0 when its foundation is wrong or its accumulated code is misleading progress. It carries over only proven lessons, contracts, gates, vocabulary, real-surface tests, and negative corpus. Also use when a new pass should learn from the old one without inheriting its accidental architecture. Not for sound work that needs a targeted fix, a cleanup of commit history, or a release."
 ---
 
 Restart a project or artifact at v0, carrying forward only what the previous cycle proved.

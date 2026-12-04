@@ -1,6 +1,6 @@
 ---
 name: re0-workflow
-description: "Read one stated intent into numbered requirements, pick and order the installed skills that serve them, check and show that order, then run the steps the session may run and stop where a person must act. Use when someone states a goal but does not know which skills serve it or in what order, asks which skills to use, or wants a job that needs several skills run end to end. Typing /paperthin lands here."
+description: "Pick, order and run the installed skills that serve one stated intent when someone states a goal but not which skills serve it or in what order. It reads the intent into numbered requirements, checks and shows that order, then runs the steps the session may run and stops where a person must act. Also use when someone asks which skills to use, or wants a job that needs several skills run end to end. Typing /paperthin lands here."
 ---
 
 Turn one stated intent into an ordered skill graph, show it, and run the steps the session may run.

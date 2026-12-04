@@ -1,6 +1,6 @@
 ---
 name: detool
-description: "Make durable artifacts portable by replacing incidental stack, vendor, model, CLI, path, quota, or harness nouns with the mechanism they mean, while keeping provenance, runbooks, and tool-subject claims concrete."
+description: "Make a durable artifact portable when it names an incidental stack, vendor, model, CLI, path, quota or harness where it means the mechanism behind it. Each such noun becomes the mechanism it means, while provenance, runbooks, and tool-subject claims stay concrete. Also use when a doc, rule or skill must outlive the agent, harness, operating system or toolchain that wrote it."
 ---
 
 Remove incidental tool coupling from artifacts meant to outlive the stack that wrote them.

@@ -1,6 +1,6 @@
 ---
 name: mandela
-description: "Audit any eval, metric, experiment, or benchmark for leakage: does external ground-truth enter independently, or are the model, scorer, and designer just confirming a result no outside truth ever produced? Use before trusting any 'how we'll know it worked', including an A/B, a holdout, a score, a validation, and whenever a result feels too clean or self-confirming. Walks an 8-pattern leakage taxonomy and returns only the patterns that fire, each with an independence fix. Read-only."
+description: "Audit an eval, metric, experiment or benchmark for leakage before trusting what it says worked, or when a result feels too clean or self-confirming. It asks whether external ground truth enters independently, or the model, scorer, and designer just confirm a result no outside truth ever produced. Also use for an A/B, a holdout, a score or a validation. Walks an 8-pattern leakage taxonomy and returns only the patterns that fire, each with an independence fix. Read-only."
 ---
 
 Audit whether a validation receives independent outside ground-truth.

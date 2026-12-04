@@ -1,6 +1,6 @@
 ---
 name: re0-order
-description: "Move items only, reword nothing; realign a listing whose order has gone arbitrary (a list, table, catalog, sections, an enum) into a logical sequence under one stated principle. Nothing is added or removed. Use when the user names a listing, or a scope holding one, whose order no longer helps a reader follow the set, or when a pipeline the user invoked passes that scope on. Acts only inside that scope."
+description: "Reorder a list, table, catalog, sections or enum under one stated principle when the user names a listing whose order no longer helps its reader. Move items only, reword nothing; nothing is added or removed. Also use when the user names a scope holding such a listing, or when a pipeline the user invoked passes that scope on. Acts only inside that scope."
 ---
 
 Move the items of a named listing into one order a reader can name, changing nothing but their positions.

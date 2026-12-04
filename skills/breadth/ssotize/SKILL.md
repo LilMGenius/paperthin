@@ -1,6 +1,6 @@
 ---
 name: ssotize
-description: "Audit and consolidate a fact that's scattered across places into one canonical source, after approval, and replace the rest with references. Use when asked to find duplication, check consistency, locate the source of truth, deduplicate, consolidate, unify, or establish SSOT across artifacts or platforms. Starts read-only, reports the map and plan, then mutates only after explicit approval."
+description: "Consolidate a fact scattered across places into one canonical source when asked to find duplication, check consistency or locate the source of truth. It starts read-only and reports the map and plan, then, only after explicit approval, makes one source canonical and replaces the rest with references. Also use when asked to deduplicate, consolidate, unify, or establish SSOT across artifacts or platforms."
 ---
 
 Find every copy of one scattered fact, consolidate it into one canonical home after approval, and replace the rest with references.
