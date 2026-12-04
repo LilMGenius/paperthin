@@ -15,10 +15,12 @@ const COMBINABLE = ['simplify', 'accelerate', 'automate'];
 const HOLDS = ['yes', 'no', 'unknown'];
 const DATE = /\b\d{4}-\d{2}-\d{2}\b/g;
 const exists = (day) => !Number.isNaN(Date.parse(day + 'T00:00:00Z')) && new Date(day + 'T00:00:00Z').toISOString().startsWith(day);
-// The form ladder, lightest first. What the work already has is named as existing or by the tool, setting or flag it is;
-// a checklist is a table and a hook is a check.
-const RUNGS = ['existing', 'sentence', 'table', 'check', 'script', 'skill', 'plugin'];
-const RUNG = /\b(existing|tool|setting|flag|sentence|table|checklist|check|hook|script|skill|plugin)s?\b/i;
+// The form ladder, lightest first; a checklist is a table and a hook is a check.
+export const RUNGS = ['existing', 'sentence', 'table', 'check', 'script', 'skill', 'plugin'];
+const SYNONYMS = { checklist: 'table', hook: 'check' };
+const named = (rung) => new RegExp('\\b(' + [rung, ...Object.keys(SYNONYMS).filter((s) => SYNONYMS[s] === rung)].join('|') + ')\\b', 'i');
+// Step 3's cost and value opener may come first; the rung is the first word after it.
+const OPENER = /^\s*cost\s+(high|medium|low)\s*,\s*value\s+(high|medium|low)\s*[;:,]?/i;
 
 export class InputError extends Error {}
 
@@ -59,6 +61,18 @@ export function checkDefer(reason) {
   return problems;
 }
 
+// An automation's Reason opens with its rung, then names every rung below it with what it failed on or why it was skipped.
+// A rung word anywhere else in the sentence names nothing: "check with the owner" is not the check rung.
+export function checkRung(reason) {
+  const rest = reason.replace(OPENER, '').trimStart();
+  const first = (rest.match(/^[a-z]+/i) ?? [''])[0].toLowerCase();
+  const rung = SYNONYMS[first] ?? first;
+  if (!RUNGS.includes(rung)) return ['an automation opens its Reason with its rung, after a cost and value opener if any: ' + RUNGS.slice(0, -1).join(', ') + ' or ' + RUNGS.at(-1)];
+  const after = rest.slice(first.length);
+  const unnamed = RUNGS.slice(0, RUNGS.indexOf(rung)).filter((lower) => !named(lower).test(after));
+  return unnamed.length ? ['an automation at ' + rung + ' names each rung below it in Reason with what it failed on or why it was skipped: ' + unnamed.join(', ')] : [];
+}
+
 export function checkRow(row) {
   const problems = [];
   const verdicts = row.Verdict.toLowerCase().split('+').map((v) => v.trim()).filter(Boolean);
@@ -91,7 +105,7 @@ export function checkRow(row) {
   }
   need('Reason', verdict === 'ask' ? 'write the question for the owner' : '');
   if (verdict === 'defer' && row.Reason) problems.push(...checkDefer(row.Reason));
-  if (verdicts.includes('automate') && row.Reason && !RUNG.test(row.Reason)) problems.push('an automation names its rung in Reason: ' + RUNGS.slice(0, -1).join(', ') + ' or ' + RUNGS.at(-1));
+  if (verdicts.includes('automate') && row.Reason) problems.push(...checkRung(row.Reason));
   return problems;
 }
 

@@ -1,6 +1,8 @@
 #!/usr/bin/env node
-// Read an elon removal ledger and report, per month and in total, how many approved removals were later added back.
-// Each line is one JSON event: {"date": "YYYY-MM-DD", "item": "<name>", "event": "remove" | "add-back"}, with any other fields kept for the reader.
+// Read an elon ledger and report, per month and in total, how many approved removals were later added back.
+// Each line is one JSON event: {"date": "YYYY-MM-DD", "item": "<name>", "event": "remove" | "add-back"}, with any other fields kept for the reader,
+// or an approved automation's rung, {"date": "YYYY-MM-DD", "item": "<name>", "event": "rung", "rung": "<rung>"}, which a later run reads as tried
+// and which counts in no rate.
 // An add-back counts in the month of the removal it undoes, however late it comes.
 // A month is settled 90 days after it ends, a window this script sets and Musk never gave; a younger month is reported as too soon to judge,
 // and only settled months raise the flag, on a settled line printed beside the total when the ledger holds both kinds.
@@ -10,6 +12,7 @@
 import { existsSync, readFileSync, realpathSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { parseArgs } from 'node:util';
+import { RUNGS } from './table.mjs';
 
 const USAGE = 'usage: node ledger.mjs <ledger.jsonl> [--json]';
 export const LINE = 0.1;
@@ -34,7 +37,11 @@ export function parse(text) {
     }
     if (!event || typeof event.item !== 'string' || !event.item) throw new InputError('line ' + (index + 1) + ' has no item');
     if (typeof event.date !== 'string' || !exists(event.date)) throw new InputError('line ' + (index + 1) + ' needs a date that exists, as YYYY-MM-DD');
-    if (event.event !== 'remove' && event.event !== 'add-back') throw new InputError('line ' + (index + 1) + ' event must be remove or add-back');
+    if (event.event === 'rung') {
+      if (!RUNGS.includes(event.rung)) throw new InputError('line ' + (index + 1) + ' rung must be ' + RUNGS.slice(0, -1).join(', ') + ' or ' + RUNGS.at(-1));
+      return;
+    }
+    if (event.event !== 'remove' && event.event !== 'add-back') throw new InputError('line ' + (index + 1) + ' event must be remove, add-back or rung');
     events.push({ ...event, line: index + 1 });
   });
   return events;
