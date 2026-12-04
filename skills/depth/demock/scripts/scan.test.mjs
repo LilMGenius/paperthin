@@ -249,6 +249,32 @@ test('--deployed lists every local, development or documentation host in served 
   assert.match(run.json().candidates[0].evidence, /var a=`http:\/\/localhost:8081`/);
 });
 
+test('--deployed lists a local host whose address is percent-encoded, as a return address in a query is', () => {
+  const root = repo({
+    'site/headers.txt': 'HTTP/1.1 302 Found\r\nLocation: https://auth.shop.com/authorize?client_id=web&redirect_to=http%3A%2F%2Flocalhost%3A3000%2F\r\n',
+    'site/app.js': 'var u=`https://auth.shop.com/authorize?redirect_uri=http%3a%2f%2flocalhost%3a3000`;',
+  });
+  const run = cli(root, 'site', '--deployed', '--json');
+  assert.equal(run.status, 3);
+  assert.deepEqual(run.json().candidates.map((c) => c.file + ':' + c.line + ':' + c.kind + ':' + c.host), ['site/app.js:1:dev-host:localhost', 'site/headers.txt:2:dev-host:localhost']);
+});
+
+// One host per private range or private-network name: each answers only inside the network the deployment runs in.
+for (const host of ['10.0.0.5', '172.20.1.2', '192.168.0.12', '169.254.169.254', 'app.internal', 'nas.home.arpa', 'host.docker.internal']) {
+  test(`--deployed lists the private-network host ${host}`, () => {
+    const root = repo({ 'site/index.html': `<a href="http://${host}:8080/">app</a>\n` });
+    const run = cli(root, 'site', '--deployed', '--json');
+    assert.equal(run.status, 3);
+    assert.deepEqual(run.json().candidates.map((c) => c.kind + ':' + c.host), ['dev-host:' + host]);
+  });
+}
+
+test('--deployed leaves a public address next to a private range, and a public name holding a private label, unlisted', () => {
+  const hosts = ['11.0.0.5', '172.15.0.1', '172.32.0.1', '192.169.0.1', '169.255.0.1', 'internal.shop.com', 'home.arpa.shop.com'];
+  const root = repo({ 'site/index.html': hosts.map((h) => `<a href="http://${h}/">x</a>`).join('\n') + '\n' });
+  assert.equal(cli(root, 'site', '--deployed').status, 0);
+});
+
 test('--deployed over served files that hold no such host exits 0; without it those files are not read', () => {
   const root = repo({ 'site/index.html': '<a href="http://localhost:5173/">dev</a>\n', 'ok/robots.txt': 'Sitemap: https://shop.com/sitemap.xml\n' });
   assert.equal(cli(root, 'ok', '--deployed').status, 0);
