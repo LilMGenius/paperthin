@@ -82,11 +82,13 @@ const fallbackKind = (name, value) => {
   return PLACEHOLDER_HOST.test(value) ? 'placeholder-host' : null;
 };
 
-// A host named in a served file: the name after // (also written \/\/ inside JSON), or a bare loopback name.
+// A host named in a served file: the name after // (also written \/\/ inside JSON, or %2F%2F when a query carries a
+// return address), or a bare loopback name.
 const LABEL = '[a-z0-9](?:[a-z0-9-]*[a-z0-9])?';
-const SERVED_HOST = new RegExp('(?<=//|\\\\/\\\\/)(?:\\[::1\\]|' + LABEL + '(?:\\.' + LABEL + ')*)|(?<![\\w.-])(?:localhost|127\\.0\\.0\\.1|0\\.0\\.0\\.0)(?![\\w-])', 'gi');
-// A host that answers only on the machine or network it runs from (RFC 6761 and RFC 6762 names included).
-const LOCAL_HOST = /^(?:localhost|127\.0\.0\.1|0\.0\.0\.0|\[::1\])$|\.(?:localhost|local|test)$/i;
+const SERVED_HOST = new RegExp('(?<=//|\\\\/\\\\/|%2F%2F)(?:\\[::1\\]|' + LABEL + '(?:\\.' + LABEL + ')*)|(?<![\\w.-])(?:localhost|127\\.0\\.0\\.1|0\\.0\\.0\\.0)(?![\\w-])', 'gi');
+// A host that answers only on the machine or network it runs from: loopback, the private and link-local ranges (RFC 1918,
+// RFC 3927) and the names RFC 6761, RFC 6762 and RFC 8375 reserve for local use, .internal included.
+const LOCAL_HOST = /^(?:localhost|127\.0\.0\.1|0\.0\.0\.0|\[::1\]|10(?:\.\d{1,3}){3}|172\.(?:1[6-9]|2\d|3[01])(?:\.\d{1,3}){2}|192\.168(?:\.\d{1,3}){2}|169\.254(?:\.\d{1,3}){2})$|\.(?:localhost|local|test|internal|home\.arpa)$/i;
 // A host whose name carries a development label as a whole word between dots or hyphens, short of its last label, since
 // a top-level domain such as .dev names no development host.
 const DEV_LABEL = /(?:^|[.-])(?:dev|development|staging|stage|test|testing|tmp|temp|preview|sandbox)(?=[.-]|\d)/i;
