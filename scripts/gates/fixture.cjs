@@ -16,7 +16,8 @@ const readme = (switcher, up, model, user, what) => [
 
 const BASE = {
   '.gitignore': '*.local*\n',
-  'package.json': JSON.stringify({ version: '0.1.0', description: 'One line.' }),
+  'package.json': JSON.stringify({ version: '0.1.0', description: 'One line.', keywords: ['skills'], license: 'MIT' }),
+  'plugin.json': JSON.stringify({ $schema: 'https://agent-plugins.org/schemas/1.0.0/plugin.schema.json', name: 'paperthin', version: '0.1.0', description: 'One line.', author: { name: 'x' }, license: 'MIT', keywords: ['skills'] }),
   '.claude-plugin/plugin.json': JSON.stringify({ name: 'paperthin', version: '0.1.0', description: 'One line.', icon: './assets/icon.png', skills: ['./skills/depth/foo', './skills/breadth/re0-upgrade'] }),
   '.cursor-plugin/plugin.json': JSON.stringify({ name: 'paperthin', version: '0.1.0', description: 'One line.', logo: 'assets/icon.png', skills: ['./skills/depth/foo', './skills/breadth/re0-upgrade'] }),
   'assets/icon.png': '',

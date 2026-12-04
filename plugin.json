@@ -1,0 +1,35 @@
+{
+  "$schema": "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
+  "name": "paperthin",
+  "version": "1.7.0",
+  "description": "The skillbook for recursive self-improvement (RSI). NVIDIA's latest proof, unpacked with timeless engineering. Distilled from the OpenAI harness engineering hackathon winner's zero-touch method.",
+  "author": {
+    "name": "LilMGenius",
+    "url": "https://github.com/LilMGenius"
+  },
+  "homepage": "https://github.com/LilMGenius/paperthin",
+  "repository": "https://github.com/LilMGenius/paperthin",
+  "license": "MIT",
+  "keywords": [
+    "claude-code",
+    "codex",
+    "cursor",
+    "grok",
+    "agent-skills",
+    "skills",
+    "ai-agents",
+    "coding-agents",
+    "nvidia",
+    "long-context",
+    "context-engineering",
+    "harness-engineering",
+    "loop-engineering",
+    "recursive-self-improvement",
+    "evals",
+    "refactor",
+    "design-patterns",
+    "anti-slop",
+    "single-source-of-truth",
+    "fact-check"
+  ]
+}
