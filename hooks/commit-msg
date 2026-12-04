@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 'use strict';
-// Runs the repository's own commit message check on every local commit, so a refused subject stops here instead of in CI after the push.
+// Runs the repository's own commit message check on every local commit in a clone set to `git config core.hooksPath hooks`, so a refused subject stops here instead of in CI after the push.
 const fs = require('node:fs');
 const path = require('node:path');
 const { checkMessage } = require(path.join(__dirname, '..', 'scripts', 'gates', 'check-commit-messages.cjs'));

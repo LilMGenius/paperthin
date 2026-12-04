@@ -21,7 +21,7 @@ jobs:
       - run: npm ci
       - run: npm test
       - run: npm run check
-      # A pull request lands its commits unchanged, a fork's included, so each is checked, and its head must carry the title and number it lands under.
+      # A pull request lands its commits unchanged, a fork's included, so each is checked, and a release's head must carry the title and number it lands under.
       - name: Check the commits a pull request lands
         if: github.event_name == 'pull_request'
         env:
