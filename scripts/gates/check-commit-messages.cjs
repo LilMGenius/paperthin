@@ -3,11 +3,12 @@
 /*
  * Commit message form check. AGENTS.md's Commit messages section owns the rules; this script
  * checks only what a machine can decide: the subject's type(scope) shape, case, period and
- * length, a body made of single-line bullets, and an optional closing paragraph of
- * Co-authored-by trailers that credit a human contributor on a carried contribution, and,
- * that only a release commit names a pull request; given --pr and --title, it checks that the
- * range's head commit lands the pull request under its title, followed by its number when that
- * head is the release commit. Whether a bullet says something worth keeping stays a reviewer's judgment.
+ * length, that only a release commit names a pull request, a body made of single-line bullets,
+ * and an optional closing paragraph of Co-authored-by trailers that credit a human contributor
+ * on a carried contribution. Given the --pr and --title of a release's pull request, it checks
+ * that the range's head commit lands it under that title followed by its number; any other pull
+ * request lands under its commits' own subjects. Whether a bullet says something worth keeping
+ * stays a reviewer's judgment.
  * Run from ci.yml and locally with a revision range.
  */
 
@@ -52,10 +53,9 @@ function checkMessage(message) {
   return problems;
 }
 
-// A pull request lands by a fast-forward push of its head commit, so the subject it lands under is that
-// commit's own: the pull request's title, followed by its number when the head is the release commit,
-// the one commit that names a pull request, so the log reads as the changes themselves.
-function checkLanding(range, number, title) {
+// A release's pull request lands by a fast-forward push of its head, the release commit, the one commit
+// that names a pull request, so that head's subject is the pull request's title followed by its number.
+function checkReleaseLanding(range, number, title) {
   const head = range.includes('..') ? range.slice(range.lastIndexOf('..') + 2) || 'HEAD' : range;
   const git = spawnSync('git', ['log', '-1', '--format=%s', head], { encoding: 'utf8' });
   if (git.status !== 0) {
@@ -63,12 +63,10 @@ function checkLanding(range, number, title) {
     process.exit(2);
   }
   const subject = git.stdout.replace(/\n$/, '');
-  const release = RELEASE.test(title);
-  const expected = release ? title + ' (#' + number + ')' : title;
+  const expected = title + ' (#' + number + ')';
   if (subject === expected) return true;
-  console.error('::error::the head commit lands as "' + subject + '", but this pull request must land as "' + expected + '"');
-  if (release) console.error('  amend the head commit subject to "' + expected + '", or retitle the pull request to the head subject without its (#' + number + ')');
-  else console.error('  amend the head commit subject to the title, or retitle the pull request to the head subject; only a release commit carries (#' + number + ')');
+  console.error('::error::the head commit lands as "' + subject + '", but this release pull request must land as "' + expected + '"');
+  console.error('  amend the head commit subject to "' + expected + '", or retitle the pull request to the head subject without its (#' + number + ')');
   return false;
 }
 
@@ -108,7 +106,7 @@ function main() {
     for (const problem of problems) console.error('  ' + problem);
   }
   console.log('check-commit-messages: ' + checked + ' checked, ' + failed + ' failed');
-  const landed = number === undefined || checkLanding(range, number, title);
+  const landed = number === undefined || !RELEASE.test(title) || checkReleaseLanding(range, number, title);
   if (failed || !landed) process.exit(1);
 }
 

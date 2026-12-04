@@ -28,12 +28,13 @@ Agents are welcome to help, but you post the issue, so you own it:
 The maintainer reviews it and approves it when it is accepted. Then it lands in one of three ways:
 
 - **As it is**, when it is ready.
-- **With the maintainer's follow-up commits** pushed onto your branch, when it needs smaller changes such as an update from `main`, a fix, a test or a rename. Your commits stay yours and the maintainer's stay separate.
+- **With the maintainer's follow-up commits** pushed onto your branch, when it needs smaller changes such as a rebase onto `main`, a fix, a test or a rename. Your commits stay yours and the maintainer's stay separate.
 - **Carried into a new pull request** from a maintainer branch, when it needs a rewrite or targets the wrong branch. The new pull request keeps your commits or credits you as co-author, links yours, and your pull request is closed as superseded with a comment that explains what changed and why.
 
-Every pull request lands on `main` as its own commits, by a fast-forward once its checks pass. Its title is a commit subject in the [commit form](./AGENTS.md#commit-messages), and its last commit's subject is that title, within 72 characters. Leave the pull request's number out of every commit: only a release commit names a pull request, and CI fails any other commit that does. Rebase on `main` rather than merging it in. The release notes credit you with your pull request number and handle. Please keep **Allow edits by maintainers** turned on, so the maintainer can push follow-ups to your branch instead of carrying it.
+Every pull request is opened against `main` and lands there as its own commits, by a fast-forward once its checks pass, so each commit's message is in the [commit form](./AGENTS.md#commit-messages). Leave the pull request's number out of your commits; CI fails a commit that carries one. When CI refuses a commit's message, reword it (`git commit --amend` for the last commit, `git rebase -i` for an earlier one) and push with `git push --force-with-lease`. Rebase on `main` rather than merging it in. The release notes credit you with your pull request number and handle. Please keep **Allow edits by maintainers** turned on, so the maintainer can push follow-ups to your branch instead of carrying it.
 
 ## Before you push
 
 - Write each commit message in the form [AGENTS.md#commit-messages](./AGENTS.md#commit-messages) describes; CI checks it.
+- Run `git config core.hooksPath hooks` once in your clone, so the repository's commit-msg hook refuses a message out of form when you commit, before CI does.
 - Run `npm ci` once, then make sure `npm test` and `npm run check` both pass.

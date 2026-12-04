@@ -60,7 +60,7 @@ test('the command fails a range holding a bad message and passes a clean one', (
   }
 });
 
-test('a pull request lands under its title, numbered only on a release commit', () => {
+test('a release pull request lands under its title and number, any other under its own commits', () => {
   const repo = fs.mkdtempSync(path.join(os.tmpdir(), 'commit-landing-'));
   try {
     const git = (...args) => execFileSync('git', ['-c', 'user.name=t', '-c', 'user.email=t@t', '-c', 'commit.gpgsign=false', ...args], { cwd: repo, encoding: 'utf8' });
@@ -81,6 +81,9 @@ test('a pull request lands under its title, numbered only on a release commit', 
     assert.match(unnumbered.stderr, /amend the head commit/);
     git('commit', '-q', '--allow-empty', '-m', 'fix(a): land a contribution');
     assert.equal(check('--pr', '10', '--title', 'fix(a): land a contribution').status, 0);
+    const retitled = check('--pr', '10', '--title', 'Fix the parser for good');
+    assert.equal(retitled.status, 0, retitled.stderr);
+    assert.doesNotMatch(retitled.stderr, /must land as/);
     git('commit', '-q', '--allow-empty', '-m', 'fix(a): land a numbered contribution (#11)');
     const numbered = check('--pr', '11', '--title', 'fix(a): land a numbered contribution');
     assert.equal(numbered.status, 1);
