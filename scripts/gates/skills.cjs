@@ -193,4 +193,4 @@ function analyze(root) {
 const check = (root) => analyze(root).problems;
 const edges = (root) => analyze(root).edges;
 
-module.exports = { check, edges, frontmatter };
+module.exports = { check, edges, frontmatter, WHEN_WINDOW };
