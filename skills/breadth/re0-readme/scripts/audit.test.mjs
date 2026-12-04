@@ -234,6 +234,33 @@ test('a fact dropped from the guide a link-file AGENTS.md names is reported sinc
   assert.deepEqual(hits('HEAD'), ['docs/GUIDE.md npm run gate-xyz']);
 });
 
+test('a heading the guide moved out is a lead wherever another file still names it, until that name reaches its new home', () => {
+  const root = repo({
+    'README.md': 'A kit.\n',
+    'AGENTS.md': '# Kit\n\n## Deploying\n\nWalk the checklist.\n\n## Commit form\n\nOne idea per commit.\n',
+    'CONTRIBUTING.md': 'Walk the [deploying checklist](./AGENTS.md#deploying) before a pull request.\n',
+    'skills/rel/SKILL.md': '# rel\n\nThe procedure is the release sections of its root `AGENTS.md` (Deploying, in kit).\n',
+    'scripts/gate.cjs': '// AGENTS.md\'s Commit form section owns the rules.\n',
+    'docs/speed.md': 'Deploying is fast here.\n',
+  });
+  const git = (...args) => spawnSync('git', ['-C', root, '-c', 'user.name=t', '-c', 'user.email=t@example.com', '-c', 'commit.gpgsign=false', '-c', 'core.hooksPath=', ...args], { encoding: 'utf8' });
+  git('init', '-q');
+  git('add', '-A');
+  assert.equal(git('commit', '-qm', 'old').status, 0);
+  const names = () => audit(root, { kind: 'library', since: 'HEAD' }).dropped.hits.filter((h) => h.id === 'D3').map((h) => h.file + ':' + h.line);
+  writeFileSync(join(root, 'AGENTS.md'), '# Kit\n\nBefore a commit walk the [deploying checklist](./.agents/deploying.md).\n\n## Commit form\n\nOne idea per commit.\n');
+  mkdirSync(join(root, '.agents'));
+  writeFileSync(join(root, '.agents/deploying.md'), '# Deploying\n\nWalk the checklist.\n');
+  assert.deepEqual(names(), ['CONTRIBUTING.md:1', 'skills/rel/SKILL.md:3'], 'a file naming the moved heading by its anchor or beside the guide\'s name is a lead; the kept heading and a bare word are not');
+  assert.ok(audit(root, { kind: 'library', since: 'HEAD' }).dropped.hits.every((h) => h.sev === 'note' && !h.failing), 'a name lead is a note to clear, never a failure by itself');
+  writeFileSync(join(root, 'CONTRIBUTING.md'), 'Walk the [deploying checklist](./.agents/deploying.md) before a pull request.\n');
+  writeFileSync(join(root, 'skills/rel/SKILL.md'), '# rel\n\nThe procedure is the release sections of its root `AGENTS.md` (Deploying, in kit, kept in the `.agents/deploying.md` it links).\n');
+  assert.deepEqual(names(), [], 'a name that reaches the section\'s new home is repointed');
+  writeFileSync(join(root, 'AGENTS.md'), '# Kit\n\n## Prose\n\nWalk the checklist.\n\n## Commit form\n\nOne idea per commit.\n');
+  rmSync(join(root, '.agents'), { recursive: true });
+  assert.deepEqual(names(), ['skills/rel/SKILL.md:3'], 'a renamed heading leaves the old name reaching nothing');
+});
+
 test('an import line and a link outside the repository are named for what they are and fail as no guide', () => {
   const guide = '# Guide\n![shot](a.png)\n';
   const imported = audit(repo({ 'README.md': 'A tool.\n', 'AGENTS.md': '@CLAUDE.md\n', 'CLAUDE.md': guide }), { kind: 'library' });
