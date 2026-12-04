@@ -125,7 +125,7 @@ test('a row a mandate conflict stopped needs only its item and the reason it sto
 });
 
 test('one row may carry several of simplify, accelerate and automate, never one of them with a removal', () => {
-  assert.equal(cli(table('| export step | the release | the owner, by name | yes | users get files | none | high | simplify + automate | one pass; a script runs it |')).status, 0);
+  assert.equal(cli(table('| export step | the release | the owner, by name | yes | users get files | none | high | simplify + automate | script; existing: none found; sentence, table: skipped, the steps run hourly; check: skipped, nothing to catch; simplify: one pass |')).status, 0);
   const run = cli(table('| export step | the release | the owner, by name | yes | users get files | none | high | remove + automate | gone |'), '--json');
   assert.equal(run.status, 1);
   assert.match(run.json().problems[0].message, /stands alone/);
@@ -137,25 +137,52 @@ test('keep joined to an improvement fails and names the verdict to write instead
   assert.match(run.json().problems[0].message, /write simplify alone/);
 });
 
+const automate = (reason) => '| release notes | the release | the owner, by name | yes | users read changes | none | high | automate | ' + reason + ' |';
+
 test('an automation names the rung of the form ladder it takes', () => {
-  assert.equal(cli(table('| release notes | the release | the owner, by name | yes | users read changes | none | high | automate | a table: the sentence was missed in two releases |')).status, 0);
+  assert.equal(cli(table(automate('table; existing: none found; sentence: missed in two releases'))).status, 0);
   const run = cli(table('| release notes | the release | the owner, by name | yes | users read changes | none | high | simplify + automate | one pass, done by machine |'), '--json');
   assert.equal(run.status, 1);
   assert.match(run.json().problems[0].message, /existing, sentence, table, check, script, skill or plugin/);
 });
 
+test('an automation opens its Reason with its rung, not with a rung word anywhere in it', () => {
+  const reasons = [
+    'cost high, value high; we will check with the owner later',
+    'replaces the existing manual step',
+    'the team set a deadline and the flag went up',
+  ];
+  for (const reason of reasons) {
+    const run = cli(table(automate(reason)), '--json');
+    assert.equal(run.status, 1, reason + '\n' + run.stdout);
+    assert.match(run.json().problems[0].message, /opens its Reason with its rung/, reason);
+  }
+  assert.equal(cli(table(automate('cost high, value high; existing: the build tool already takes the flag'))).status, 0);
+});
+
+test('an automation above existing names every rung below it', () => {
+  const run = cli(table(automate('plugin; existing: none found')), '--json');
+  assert.equal(run.status, 1, run.stdout);
+  assert.match(run.json().problems[0].message, /below it.*sentence, table, check, script, skill/);
+  assert.equal(cli(table(automate("script; existing: none found in the build tool's flags; sentence, table: skipped, one miss loses payment data; check: skipped, a miss caught is already paid"))).status, 0);
+  assert.equal(cli(table(automate('sentence; existing: the shell tool covers it unchanged but was wrapped and missed'))).status, 0);
+});
+
 test('every rung of the ladder counts as named, from what the work already has to a plugin', () => {
   const reasons = [
     'existing: the shell tool passes the string as it is once nothing wraps it',
-    'a setting the host already has turns it on',
-    'the formatter already takes a --fix flag that covers it',
-    'a check fails the commit; the sentence was missed in two releases',
-    'a hook blocks the push; the table took longer by hand than the cycle allows',
-    'a skill: the script met cases only judgment settles',
-    'a plugin ships the skill with its hook; the skill alone could not run the hook',
+    'existing: a setting the host already has turns it on',
+    'existing: the formatter already takes a --fix flag that covers it',
+    'sentence; existing: the shell tool was there and the miss happened anyway',
+    'checklist; existing: none found; sentence: missed in two releases',
+    'check; existing: none found; sentence: missed in two releases; table: skipped, the rule allows no exception',
+    'hook; existing: none found; sentence, table: skipped, one miss loses data',
+    'script; existing: none found; sentence, table: skipped, one miss loses data; check: caught a miss only after it cost',
+    'skill; existing: none found; sentence, table: cannot be written as one line or one checklist; check: nothing to catch; script: met cases only judgment settles',
+    'plugin; existing: none found; sentence, table: skipped; check, script: tried, missed; skill: the skill alone could not install the hook',
   ];
   for (const reason of reasons) {
-    const run = cli(table('| release notes | the release | the owner, by name | yes | users read changes | none | high | automate | ' + reason + ' |'), '--json');
+    const run = cli(table(automate(reason)), '--json');
     assert.equal(run.status, 0, reason + '\n' + run.stdout);
   }
 });

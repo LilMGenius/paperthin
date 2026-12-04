@@ -89,6 +89,16 @@ test('an empty ledger reports no rate and no flag', () => {
   assert.deepEqual(run.json().total, { removed: 0, addedBack: 0, rate: null, low: false });
 });
 
+test('a rung line records an approved automation and counts in no rate', () => {
+  const tried = (item, date, rung) => ({ date, item, event: 'rung', rung });
+  const run = cli(ledger(removed('a', '2026-11-05'), tried('release notes', '2026-11-06', 'sentence'), tried('release notes', '2026-11-20', 'check')), '--json');
+  assert.equal(run.status, 0, run.stderr);
+  assert.deepEqual([run.json().total.removed, run.json().total.addedBack], [1, 0]);
+  const bad = cli(ledger(tried('release notes', '2026-11-06', 'reminder')));
+  assert.equal(bad.status, 2);
+  assert.match(bad.stderr, /existing, sentence, table, check, script, skill or plugin/);
+});
+
 test('an add-back of an item never removed before it, a bad line or a bad date exits 2', () => {
   assert.equal(cli(ledger(back('a', '2026-11-01'))).status, 2);
   assert.equal(cli(ledger(removed('a', '2026-11-05'), back('a', '2026-11-01'))).status, 2);
