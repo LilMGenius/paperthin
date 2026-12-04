@@ -1,14 +1,16 @@
 #!/usr/bin/env node
 // Report the lines of a repository's README.md written for an agent, the lines of its AGENTS.md written for a person, a
 // skills repository's shipped skills its README never names, the manifests (package.json, plugin and marketplace files,
-// agents/openai.yaml) whose names or addresses disagree, and the llms.txt entries a web chat cannot fetch.
+// agents/openai.yaml) whose names, addresses, skill lists or descriptions disagree with the repository, and the llms.txt
+// entries a web chat cannot fetch. With --host it audits the GitHub About (description, topics, homepage) against the
+// manifests, and with --fix writes it as their projection.
 // The rules are one table with stable ids; every matching rule is reported, sorted by file, line and id.
 // Usage: node audit.mjs [<repo-root>] [--kind app|cli|library|skills] [--loop-dir <name>]... [--since <commit>] [--strict] [--json] [--rules]
 //        node audit.mjs [<repo-root>] --host <owner/repo> [--kind app|cli|library|skills] [--fix] [--strict] [--json]
 // Exit codes: 0 no fail finding; 1 a fail finding, any finding under --strict, or no AGENTS.md; 2 usage or an unreadable input.
 import { spawnSync } from 'node:child_process';
 import { existsSync, readFileSync, readdirSync, realpathSync, statSync } from 'node:fs';
-import { basename, dirname, isAbsolute, join, relative, resolve } from 'node:path';
+import { basename, dirname, isAbsolute, join, posix, relative, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { parseArgs } from 'node:util';
 
@@ -77,10 +79,14 @@ function dimensions(b) {
 export const HOST_MANIFESTS = ['package.json', '.claude-plugin/plugin.json', '.claude-plugin/marketplace.json', '.codex-plugin/plugin.json', '.cursor-plugin/plugin.json', '.agents/plugins/marketplace.json'];
 
 // Where a manifest keeps a description and keywords: its top level, and in a marketplace file also its metadata and each
-// plugin it lists. Each place is named, so a disagreement points at the one to fix.
+// plugin it lists. Each place is named, so a disagreement points at the one to fix. A place takes keywords where its
+// registry reads them: a package or plugin file at its top level, the Claude marketplace file on each plugin it lists. The
+// other marketplace file's plugins are held to the keyword set only once one carries keywords.
+const isMarketplace = (file) => file.endsWith('marketplace.json');
 function places(file, data) {
-  const at = [[file, data], [file + ' metadata', data.metadata], ...(Array.isArray(data.plugins) ? data.plugins.map((p, i) => [file + ' plugins[' + i + ']', p]) : [])];
-  return at.filter(([, v]) => v && typeof v === 'object' && !Array.isArray(v)).map(([where, v]) => ({ where, description: v.description, keywords: v.keywords }));
+  const listed = file === '.claude-plugin/marketplace.json';
+  const at = [[file, data, !isMarketplace(file)], [file + ' metadata', data.metadata, false], ...(Array.isArray(data.plugins) ? data.plugins.map((p, i) => [file + ' plugins[' + i + ']', p, listed]) : [])];
+  return at.filter(([, v]) => v && typeof v === 'object' && !Array.isArray(v)).map(([where, v, takes]) => ({ where, description: v.description, keywords: v.keywords, takes }));
 }
 const allPlaces = (manifests) => HOST_MANIFESTS.filter((f) => manifests[f]).flatMap((f) => places(f, manifests[f]));
 const firstText = (values) => values.find((v) => typeof v === 'string' && v.trim()) || '';
@@ -101,7 +107,7 @@ export const HOST_RULES = Object.freeze([
   { id: 'H12', sev: 'fail', why: 'topics differ from the manifests\' keywords beside the kind\'s fixed topics' },
   { id: 'H13', sev: 'fail', why: 'homepage differs from the first manifest homepage' },
   { id: 'H14', sev: 'fail', why: 'a manifest description is neither the first one nor package.json\'s longDescription' },
-  { id: 'H15', sev: 'fail', why: 'a keyword one manifest carries and another keyword-carrying manifest lacks' },
+  { id: 'H15', sev: 'fail', why: 'a keyword one manifest carries and another manifest taking keywords lacks or carries none of' },
   { id: 'H16', sev: 'fail', why: 'the manifests carry more than the 20 keywords GitHub keeps as topics' },
 ]);
 // A topic every repository of a kind carries, whatever its keywords say.
@@ -126,7 +132,7 @@ export function projectHost(manifests, kind) {
 }
 
 // Manifests that disagree with each other: a description in any place that is neither the first one nor its long form,
-// and a keyword one place carries that another keyword-carrying place lacks.
+// and a keyword one place carries that another place taking keywords lacks, or carries none of.
 function manifestFindings(manifests, add) {
   const places = allPlaces(manifests);
   const pkg = manifests['package.json'] || {};
@@ -136,7 +142,11 @@ function manifestFindings(manifests, add) {
   }
   const withKeywords = places.filter((p) => Array.isArray(p.keywords));
   const all = [...new Set(withKeywords.flatMap((p) => p.keywords.map(toTopic)))];
-  for (const p of withKeywords) {
+  for (const p of places.filter((p) => p.takes || Array.isArray(p.keywords))) {
+    if (!Array.isArray(p.keywords)) {
+      if (all.length) add('H15', 'Manifests disagree on keywords: ' + p.where + ' carries none, missing ' + all.join(', '));
+      continue;
+    }
     const own = new Set(p.keywords.map(toTopic));
     const lacks = all.filter((k) => !own.has(k));
     if (lacks.length) add('H15', 'Manifests disagree on keywords: ' + p.where + ' lacks ' + lacks.join(', '));
@@ -205,18 +215,21 @@ export function fixHost(name, surface, run = spawnSync) {
 }
 
 
+// README's opening, the promise sentence a description is held to: its first prose line as GitHub renders it (a <br> is
+// a line break and emphasis markers are not text), cut to as many sentences as the description it is compared with.
+const splitSentences = (text) => text.match(/[^.!?]*[.!?]+(?=\s|$)/g)?.map((s) => s.trim()) || [text];
+export function readmeOpening(readme, description = '') {
+  const rendered = (line) => line.replace(/<br\s*\/?>/gi, ' ').replace(/(\*\*|__|\*|_)(?=\S)([^*_]*?\S)\1/g, '$2');
+  const opening = rendered(readme.split(/\r?\n/).map((line) => line.trim()).find((line) => line && !line.startsWith('#') && !line.startsWith('[') && !line.startsWith('<')) || '');
+  return splitSentences(opening).slice(0, splitSentences(description).length).join(' ') || opening;
+}
+
 export function auditHost(surface, { strict = false, name = '' } = {}) {
   const findings = [];
   const options = [];
   const add = (id, text) => findings.push({ id, text, sev: HOST_RULES.find((r) => r.id === id).sev });
   const offer = (id, text) => options.push({ id, text });
-  // The opening is compared as GitHub renders it: a <br> is a line break and emphasis markers are not text.
-  const rendered = (line) => line.replace(/<br\s*\/?>/gi, ' ').replace(/(\*\*|__|\*|_)(?=\S)([^*_]*?\S)\1/g, '$2');
-  const opening = rendered(surface.readme.split(/\r?\n/).map(line => line.trim()).find(line => line && !line.startsWith('#') && !line.startsWith('[') && !line.startsWith('<')) || '');
-  // A description of several sentences is compared with as many opening sentences.
-  const sentences = (text) => text.match(/[^.!?]*[.!?]+(?=\s|$)/g)?.map(s => s.trim()) || [text];
-  const count = sentences(surface.description || '').length;
-  const sentence = sentences(opening).slice(0, count).join(' ') || opening;
+  const sentence = readmeOpening(surface.readme, surface.description || '');
   const manifests = surface.manifests || {};
   const want = HOST_MANIFESTS.some((f) => manifests[f]) ? projectHost(manifests, surface.kind) : null;
   if (want) manifestFindings(manifests, add);
@@ -229,7 +242,7 @@ export function auditHost(surface, { strict = false, name = '' } = {}) {
     const missing = want.topics.filter((t) => !surface.topics.includes(t));
     const extra = surface.topics.filter((t) => !want.topics.includes(t));
     if (missing.length || extra.length) add('H12', 'Topics differ from the manifests\' keywords:' + (missing.length ? ' missing ' + missing.join(', ') : '') + (extra.length ? (missing.length ? ';' : '') + ' extra ' + extra.join(', ') : ''));
-  } else if (!surface.topics.length) add('H10', 'Topics missing: with no manifest keywords --fix writes none, so add keywords to the manifests, or topics naming what the README opening says the repository is with ' + edit + ' --add-topic <topic>');
+  } else if (!surface.topics.length) add('H10', 'Topics missing: with no manifest keywords --fix writes none, so write the topics from labelchk\'s lists the owner approved (re0-readme step 11) ' + (want ? 'as keywords into every manifest that takes keywords, then run --fix' : 'with ' + edit));
   if (want?.homepage && !selfPage(want.homepage, name) && surface.homepage !== want.homepage) add('H13', 'Homepage differs from the manifest homepage: ' + want.homepage);
   if (surface.topics.some(t => !/^[a-z0-9-]+$/.test(t) || t.length > 50)) add('H2', 'Invalid topic');
   if (surface.topics.length > 20) add('H3', 'More than 20 topics');
@@ -325,7 +338,7 @@ export function buildRules(localDirs) {
     rule('L1', 'llms.txt', 'an entry names a file this repository does not have', null, LLMS_SEV),
     rule('L2', 'llms.txt', 'an entry reaches a file of this repository by a relative path or a page, not its absolute raw address', null, LLMS_SEV),
     rule('L3', 'llms-full.txt', 'a full copy of the docs (llms-full.txt) in a skills repository, which a plugin directory\'s validator fetches and can time out on', null, { app: 'off', cli: 'off', library: 'off', skills: 'fail' }),
-    rule('L4', 'llms.txt', 'no full copy of the docs (llms-full.txt) beside llms.txt outside a skills repository', null, { app: 'note', cli: 'note', library: 'note', skills: 'off' }),
+    rule('L4', 'llms.txt', 'no full copy of the docs (llms-full.txt) beside llms.txt outside a skills repository', null, { app: 'warn', cli: 'warn', library: 'warn', skills: 'off' }),
   ];
 }
 
@@ -486,14 +499,17 @@ function scan(root, file, kind, rules, as = file) {
 
 // The files a host or registry reads before any person opens README: the package manifest, the plugin and marketplace
 // manifests and each skill's agents/openai.yaml. One repository answers to one name in all of them, its addresses point
-// at its own origin, and a plugin lists exactly the skill folders it ships.
+// at its own origin, a plugin lists exactly the skill folders it ships, and each description is README's promise
+// sentence. Whether two sentences say the same is a judgment a person can overrule, so a description warns where the
+// others fail.
 export const MANIFESTS = Object.freeze(['package.json', '.claude-plugin/plugin.json', '.claude-plugin/marketplace.json', '.codex-plugin/plugin.json', '.cursor-plugin/plugin.json', '.agents/plugins/marketplace.json']);
 export const MANIFEST_RULES = Object.freeze([
   { id: 'M1', why: 'a manifest name differs from the repository name' },
   { id: 'M2', why: 'a manifest address names another repository of the same owner' },
   { id: 'M3', why: 'a plugin skills list and the skill folders disagree' },
   { id: 'M4', why: 'a skill folder whose agents/openai.yaml is missing or never names $<skill>' },
-]);
+  { id: 'M5', sev: 'warn', why: 'a manifest description is not README\'s promise sentence' },
+].map((r) => ({ sev: 'fail', ...r })));
 export const normalizeName = (name) => String(name).replace(/^@[^/]+\//, '').toLowerCase().replace(/[^a-z0-9]/g, '');
 
 export function repositoryName(root) {
@@ -522,8 +538,9 @@ const strings = (value) => (typeof value === 'string' ? [value] : value && typeo
 export function auditManifests(root) {
   const repo = repositoryName(root);
   const hits = [];
-  const hit = (id, file, text) => hits.push({ file, line: 1, id, sev: 'fail', why: MANIFEST_RULES.find((r) => r.id === id).why, text });
+  const hit = (id, file, text) => { const rule = MANIFEST_RULES.find((r) => r.id === id); hits.push({ file, line: 1, id, sev: rule.sev, why: rule.why, text }); };
   const folders = skillFolders(root);
+  const readme = existsSync(join(root, 'README.md')) ? readFileSync(join(root, 'README.md'), 'utf8') : null;
   for (const file of MANIFESTS) {
     if (!existsSync(join(root, file))) continue;
     let data;
@@ -546,6 +563,27 @@ export function auditManifests(root) {
       const listed = data.skills.map((s) => String(s).replace(/^\.\//, '').replace(/\/$/, ''));
       for (const f of folders) if (!listed.includes(f)) hit('M3', file, f + ' is not listed');
       for (const l of listed) if (!folders.includes(l)) hit('M3', file, l + ' is listed but is not a skill folder');
+    }
+    // A marketplace lists skills per plugin, each path read from that plugin's source, and together its plugins list every
+    // skill folder. A plugin whose source is another repository is not this one's to check.
+    const local = isMarketplace(file) && Array.isArray(data.plugins) ? data.plugins.map((p, i) => [p, i]).filter(([p]) => p && Array.isArray(p.skills) && (p.source === undefined || (typeof p.source === 'string' && !/^[a-z][a-z0-9+.-]*:/i.test(p.source)))) : [];
+    if (local.length) {
+      const union = new Set();
+      for (const [p, i] of local) {
+        for (const entry of p.skills) {
+          const l = posix.normalize(posix.join(p.source ?? '', String(entry))).replace(/^\.\//, '').replace(/\/$/, '');
+          union.add(l);
+          if (!folders.includes(l)) hit('M3', file, 'plugins[' + i + ']: ' + l + ' is listed but is not a skill folder');
+        }
+      }
+      for (const f of folders) if (!union.has(f)) hit('M3', file, f + ' is not listed');
+    }
+    if (readme !== null) {
+      for (const p of places(file, data)) {
+        if (typeof p.description !== 'string' || !p.description.trim()) continue;
+        const promise = readmeOpening(readme, p.description);
+        if (promise && p.description.trim() !== promise) hit('M5', file, p.where + ': ' + p.description.trim() + ' (README: ' + promise + ')');
+      }
     }
   }
   for (const folder of folders) {
@@ -703,8 +741,9 @@ export function format(result) {
     for (const hit of r.hits) out.push('  ' + (hit.failing ? 'FAIL ' : hit.sev + ' ') + hit.id + ' L' + hit.line + ' ' + hit.why + ': ' + hit.text);
   }
   const m = result.manifests;
-  out.push('manifests: ' + (m.hits.length ? m.hits.length + ' fail' : 'clean') + ' (repository ' + m.repository + ')');
-  for (const hit of m.hits) out.push('  FAIL ' + hit.id + ' ' + hit.file + ' ' + hit.why + ': ' + hit.text);
+  const failed = m.hits.filter((hit) => hit.failing).length;
+  out.push('manifests: ' + (m.hits.length ? failed + ' fail, ' + (m.hits.length - failed) + ' note' : 'clean') + ' (repository ' + m.repository + ')');
+  for (const hit of m.hits) out.push('  ' + (hit.failing ? 'FAIL ' : hit.sev + ' ') + hit.id + ' ' + hit.file + ' ' + hit.why + ': ' + hit.text);
   const l = result.llms;
   if (l.hits.length) {
     const failed = l.hits.filter((hit) => hit.failing).length;
@@ -782,7 +821,7 @@ export function main(argv) {
   }
   if (values.rules) {
     for (const r of buildRules([])) console.log(r.id + '  ' + r.file.padEnd(9) + ' ' + KINDS.map((k) => k + '=' + r.sev[k]).join(' ') + '  ' + r.why);
-    for (const r of MANIFEST_RULES) console.log(r.id + '  manifests ' + KINDS.map((k) => k + '=fail').join(' ') + '  ' + r.why);
+    for (const r of MANIFEST_RULES) console.log(r.id + '  manifests ' + KINDS.map((k) => k + '=' + r.sev).join(' ') + '  ' + r.why);
     for (const r of [DROP_RULE, SENTENCE_RULE]) console.log(r.id + '  --since   ' + KINDS.map((k) => k + '=note').join(' ') + '  ' + r.why);
     for (const r of HOST_RULES) console.log(r.id + '  --host    ' + KINDS.map((k) => k + '=' + r.sev).join(' ') + '  ' + r.why);
     return 0;

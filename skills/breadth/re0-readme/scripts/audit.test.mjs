@@ -165,8 +165,9 @@ test('a full copy beside llms.txt fails a skills repository, and any other kind 
   assert.deepEqual(llms(base, 'skills'), [], 'a skills repository ships llms.txt alone');
   for (const kind of ['app', 'cli', 'library']) {
     assert.deepEqual(llms(full, kind), [], kind + ' ships the full copy beside llms.txt');
-    assert.deepEqual(llms(base, kind), ['L4 llms.txt note'], kind + ' without the full copy is asked for it');
-    assert.equal(audit(repo(base), { kind }).ok, true, 'a missing full copy is a note');
+    assert.deepEqual(llms(base, kind), ['L4 llms.txt warn'], kind + ' without the full copy is warned that step 11 writes one');
+    assert.equal(audit(repo(base), { kind }).ok, true, 'a missing full copy warns and never fails without --strict');
+    assert.equal(audit(repo(base), { kind, strict: true }).ok, false);
   }
   const none = audit(repo({ 'AGENTS.md': '# Agents\n', 'README.md': 'A kit.\n' }), { kind: 'library' });
   assert.deepEqual(none.llms.hits, [], 'a repository without llms.txt is not asked for one');
@@ -273,7 +274,7 @@ test('the CLI runs through a linked skill folder and keeps its exit codes', () =
     assert.equal(cli(red, '--since', 'HEAD').status, 2, 'a commit the repository does not have is a broken run');
     assert.match(cli('--rules').stdout, /^R1 /m);
     assert.match(cli('--rules').stdout, /^L3  llms-full\.txt app=off cli=off library=off skills=fail /m);
-    assert.match(cli('--rules').stdout, /^L4  llms\.txt  app=note cli=note library=note skills=off /m);
+    assert.match(cli('--rules').stdout, /^L4  llms\.txt  app=warn cli=warn library=warn skills=off /m);
   } finally {
     rmSync(linkRoot, { recursive: true, force: true });
   }
@@ -374,6 +375,36 @@ test('manifests that disagree fail before anything is projected', () => {
   ok.topics = ['tool'];
   assert.ok(!auditHost(ok).findings.some(f => f.id === 'H14'), 'a manifest carrying the long description is a copy, not a disagreement');
 });
+test('a manifest that takes keywords and carries none fails beside one that carries some', () => {
+  const s = goodHost(); s.kind = 'skills'; s.topics = ['agent-skills', 'docs'];
+  s.manifests = { 'package.json': { description: 'A useful tool.', keywords: ['docs'] }, '.claude-plugin/plugin.json': { description: 'A useful tool.' } };
+  const r = auditHost(s);
+  assert.deepEqual(r.findings.filter((f) => f.id === 'H15').map((f) => f.text), ['Manifests disagree on keywords: .claude-plugin/plugin.json carries none, missing docs']);
+  assert.equal(r.ok, false);
+  const calls = [];
+  assert.deepEqual(fixHost('owner/repo', s, (cmd, args) => { calls.push(args); return { status: 0, stdout: '' }; }), [], 'nothing is projected while one manifest lacks the set');
+  // A marketplace takes keywords on each plugin it lists, never at its top level or under metadata.
+  const market = goodHost(); market.kind = 'library'; market.topics = ['tool'];
+  market.manifests = { 'package.json': { description: 'A useful tool.', keywords: ['tool'] }, '.claude-plugin/marketplace.json': { name: 'kit', metadata: { description: 'A useful tool.' }, plugins: [{ name: 'kit', description: 'A useful tool.' }] } };
+  assert.deepEqual(auditHost(market).findings.filter((f) => f.id === 'H15').map((f) => f.text), ['Manifests disagree on keywords: .claude-plugin/marketplace.json plugins[0] carries none, missing tool']);
+  market.manifests['.claude-plugin/marketplace.json'].plugins[0].keywords = ['tool'];
+  assert.deepEqual(auditHost(market).findings, []);
+  const none = goodHost(); none.kind = 'library';
+  none.manifests = { 'package.json': { description: 'A useful tool.' }, '.claude-plugin/plugin.json': { description: 'A useful tool.' } };
+  assert.ok(!auditHost(none).findings.some((f) => f.id === 'H15'), 'with no keywords anywhere the manifests still agree');
+});
+
+test('every labelchk verdict feeds one keyword set, written into every manifest that takes keywords and projected as the topics', () => {
+  const align = steps.find((s) => /^\d+\. \*\*Align the manifests/.test(s));
+  assert.match(align, /every verdict feeds one keyword set/);
+  assert.match(align, /a word one list attaches and another detaches put to the owner as one choice/);
+  assert.match(align, /written into every manifest that takes keywords/);
+  assert.match(align, /a keyword the owner wants on one registry only cannot be written there alone/i);
+  const host = steps.find((s) => /^\d+\. \*\*Project the hosted surface/.test(s));
+  assert.match(host, /step 11's keyword set/);
+  assert.match(host, /while they carry no keywords, the topics stay as they are/);
+});
+
 test('a description or keywords a marketplace file keeps under metadata or plugins is compared with the other manifests', () => {
   const root = repo({
     'package.json': JSON.stringify({ description: 'A useful tool.', keywords: ['tool'] }),
@@ -510,6 +541,27 @@ test('--rules prints every rule id the local and the host audit report, each id 
   for (const f of auditHost(s).findings) assert.ok(rows.includes(f.id), f.id + ' is printed by --rules');
 });
 
+test('a manifest description that is not README\'s promise sentence warns in the local audit', () => {
+  const m5 = (files) => audit(repo({ 'AGENTS.md': '# Agents\n', ...files }), { kind: 'library' }).manifests.hits.filter((h) => h.id === 'M5');
+  const drift = audit(repo({ 'README.md': '# x\n\nA different promise entirely.\n', 'AGENTS.md': '# Agents\n', 'package.json': JSON.stringify({ name: 'x', description: 'Convert documents.' }) }), { kind: 'library' });
+  assert.deepEqual(drift.manifests.hits.filter((h) => h.id === 'M5').map((h) => h.sev + ' ' + h.file + ' ' + h.text), ['warn package.json package.json: Convert documents. (README: A different promise entirely.)']);
+  assert.equal(audit(drift.root, { kind: 'library', strict: true }).manifests.hits.some((h) => h.id === 'M5' && h.failing), true, 'strict raises it to fail');
+  assert.match(lib.format(drift), /^ {2}warn M5 package\.json /m);
+  assert.deepEqual(m5({ 'README.md': '# x\n\n**Convert** documents. It keeps the source.\n', 'package.json': JSON.stringify({ description: 'Convert documents.', longDescription: 'Anything longer.' }) }), [], 'compared with as many opening sentences, as rendered');
+  assert.deepEqual(m5({ 'README.md': '# x\n\nConvert documents.\n', '.claude-plugin/marketplace.json': JSON.stringify({ metadata: { description: 'Convert documents.' }, plugins: [{ description: 'Old words.' }] }) }).map((h) => h.text), ['.claude-plugin/marketplace.json plugins[0]: Old words. (README: Convert documents.)']);
+  assert.deepEqual(m5({ 'package.json': JSON.stringify({ description: 'Convert documents.' }) }), [], 'with no README there is no promise to compare');
+  assert.match(cliAt(tmpdir(), '--rules').stdout, /^M5  manifests app=warn cli=warn library=warn skills=warn /m);
+  const verify = skillDoc.split('## Verification')[1];
+  assert.match(verify, /every description the manifests carry is step 6's promise sentence/i);
+});
+
+test('a marketplace file\'s plugins[].skills lists answer to the skill folders', () => {
+  const m3 = (market) => lib.auditManifests(repo({ 'skills/a/one/SKILL.md': 'x', 'skills/a/one/agents/openai.yaml': '$one', 'skills/a/two/SKILL.md': 'x', 'skills/a/two/agents/openai.yaml': '$two', '.claude-plugin/marketplace.json': JSON.stringify(market) })).hits.filter((h) => h.id === 'M3').map((h) => h.text);
+  assert.deepEqual(m3({ name: 'probe', plugins: [{ name: 'probe', skills: ['./skills/a/one', './skills/a/ghost'] }] }), ['plugins[0]: skills/a/ghost is listed but is not a skill folder', 'skills/a/two is not listed']);
+  assert.deepEqual(m3({ name: 'probe', plugins: [{ name: 'one', source: './', skills: ['./skills/a/one'] }, { name: 'two', source: './skills/a', skills: ['./two/'] }] }), [], 'the plugins together list every folder, each path read from its source');
+  assert.deepEqual(m3({ name: 'probe', plugins: [{ name: 'remote', source: { source: 'github', repo: 'o/x' }, skills: ['./elsewhere'] }] }), [], 'a plugin from another repository is not read against this one');
+});
+
 test('the Cursor plugin manifest answers to the same name and skill folders', () => {
   const root = repo({ 'AGENTS.md': '# Agents\n', 'alpha/SKILL.md': 'x', 'alpha/agents/openai.yaml': 'default_prompt: "Use $alpha."\n', '.cursor-plugin/plugin.json': JSON.stringify({ name: 'Other', skills: ['./alpha', './gone'] }) });
   assert.deepEqual(audit(root, { kind: 'skills' }).manifests.hits.map((h) => h.id + ' ' + h.file), ['M1 .cursor-plugin/plugin.json', 'M3 .cursor-plugin/plugin.json']);
@@ -556,7 +608,18 @@ test('with no manifest --fix writes nothing, and the audit names the write a rew
   const result = auditHost(s, { name: 'owner/repo' });
   assert.equal(result.ok, false);
   assert.match(result.findings.find((f) => f.id === 'H9').text, /--fix writes none.*gh repo edit owner\/repo --description/);
-  assert.match(result.findings.find((f) => f.id === 'H10').text, /--fix writes none.*gh repo edit owner\/repo --add-topic/);
+  assert.match(result.findings.find((f) => f.id === 'H10').text, /--fix writes none/);
+});
+
+test('H10 points at the labelchk lists the owner approved and offers no topic of its own', () => {
+  const bare = goodHost(); bare.kind = 'skills'; bare.topics = []; bare.manifests = {};
+  const keywordless = goodHost(); keywordless.kind = 'skills'; keywordless.topics = []; keywordless.manifests = { 'package.json': { description: 'A useful tool.' } };
+  for (const s of [bare, keywordless]) {
+    const text = auditHost(s, { name: 'owner/repo' }).findings.find((f) => f.id === 'H10').text;
+    assert.doesNotMatch(text, /--add-topic/, text);
+    assert.match(text, /labelchk's lists the owner approved \(re0-readme step 11\)/, text);
+  }
+  assert.match(auditHost(bare, { name: 'owner/repo' }).findings.find((f) => f.id === 'H10').text, /gh repo edit owner\/repo/, 'with no manifest it names where an approved topic is written');
 });
 
 test('the hosted step passes the kind step 2 settled and states what --host needs, and step 1 what it refuses', () => {
@@ -575,7 +638,7 @@ test('the step that aligns the manifests calls labelchk for the topics and each 
   const align = steps.find((s) => /^\d+\. \*\*Align the manifests/.test(s));
   assert.ok(align, 'a step aligns the manifests');
   assert.match(align, /call the Skill tool with "labelchk" when it is installed, once for the repository's topics and once for each registry a manifest publishes to/i);
-  assert.match(align, /keywords the owner approves are written into every keyword-carrying manifest/);
+  assert.match(align, /each attach the owner approves from any list added and each approved detach removed/);
   assert.match(skillDoc.split('## Rules')[1].split('## Verification')[0], /approval[^\n]*labelchk lists to attach or detach/);
 });
 
