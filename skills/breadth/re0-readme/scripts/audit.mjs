@@ -259,6 +259,9 @@ export function auditHost(surface, { strict = false, name = '' } = {}) {
 }
 
 const isDir = (path) => existsSync(path) && statSync(path).isDirectory();
+// The folders that hold tests and their fixtures, whose files are no part of the product a README describes.
+// The same list as demock's scan.mjs; paperthin's scripts/gates/guide.test.cjs fails when the two differ.
+const TEST_DIRS = new Set(['test', 'tests', '__tests__', 'spec', 'fixtures', '__fixtures__']);
 const subdirs = (dir) => (isDir(dir) ? readdirSync(dir).filter((name) => !name.startsWith('.') && name !== 'node_modules' && isDir(join(dir, name))) : []);
 
 function readPackage(dir) {
@@ -472,7 +475,7 @@ function scan(root, file, kind, rules, as = file) {
   if (file === 'README.md' && kind === 'app') {
     // A test's saved copy of some web page is not the product's screen, so test and fixture folders signal no phone.
     const walk = (dir) => readdirSync(dir, { withFileTypes: true }).some((entry) => {
-      if (entry.name.startsWith('.') || ['node_modules', 'dist', 'build', 'test', 'tests', '__tests__', 'fixtures', '__fixtures__'].includes(entry.name)) return false;
+      if (entry.name.startsWith('.') || ['node_modules', 'dist', 'build'].includes(entry.name) || TEST_DIRS.has(entry.name)) return false;
       const path = join(dir, entry.name);
       if (entry.isDirectory()) return walk(path);
       if (!entry.isFile()) return false;
