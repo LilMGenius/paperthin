@@ -470,8 +470,9 @@ function scan(root, file, kind, rules, as = file) {
     for (const fence of fences) if (CHECK_WORDS.test(fence.first)) hits.push({ line: fence.start, id: 'R9', sev: r9.sev[kind], why: r9.why, text: fence.first.slice(0, 120) });
   }
   if (file === 'README.md' && kind === 'app') {
+    // A test's saved copy of some web page is not the product's screen, so test and fixture folders signal no phone.
     const walk = (dir) => readdirSync(dir, { withFileTypes: true }).some((entry) => {
-      if (entry.name.startsWith('.') || ['node_modules', 'dist', 'build'].includes(entry.name)) return false;
+      if (entry.name.startsWith('.') || ['node_modules', 'dist', 'build', 'test', 'tests', '__tests__', 'fixtures', '__fixtures__'].includes(entry.name)) return false;
       const path = join(dir, entry.name);
       if (entry.isDirectory()) return walk(path);
       if (!entry.isFile()) return false;

@@ -535,6 +535,13 @@ test('viewport, width sweep and store configuration each signal mobile support',
   }
 });
 
+test('a saved web page under a test or fixtures folder is not the app, so it asks for no phone image', () => {
+  for (const path of ['test/cases/privacy-page.html', 'fixtures/page.html', 'src/__tests__/page.html']) {
+    const files = { 'AGENTS.md': '# Agents\n', 'README.md': '![Desktop](desktop.png)\n', [path]: '<meta name="viewport" content="width=device-width">' };
+    assert.ok(!audit(repo(files), { kind: 'app' }).readme.hits.some(hit => hit.id === 'R12'), path);
+  }
+});
+
 test('run from the skill folder with no root, the audit refuses rather than auditing the skill itself', () => {
   const skill = join(here, '..');
   for (const [cwd, ...args] of [[skill], [here], [skill, '.'], [here, '..'], [skill, '--host', 'owner/repo', '.']]) {
