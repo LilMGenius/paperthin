@@ -1,6 +1,6 @@
 ---
 name: recap0
-description: "Rebuild the human's lost context on a project from live state, in plain language: what needs them, what changed, what new words mean. Use when the human returns after a gap, says they can no longer follow the project, asks what happened or what a term means, or before deciding what to do next when their mental model is stale. Read-only: it briefs, it does not act."
+description: "Rebuild the human's lost context on a project from live state when they return after a gap or can no longer follow what changed or what a term means. In plain language it says what needs them, what changed, and what new words mean. Also use when they ask what happened, or before they decide what to do next on a stale mental model. Read-only: it briefs, it does not act."
 ---
 
 Brief a human who lost track of a project on where it stands now, from what its files say.

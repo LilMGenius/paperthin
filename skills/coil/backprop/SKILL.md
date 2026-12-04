@@ -1,6 +1,6 @@
 ---
 name: backprop
-description: "Feed what a finished cycle taught back through the sources that produced it: measure the lesson, question the requirements it touches, land it in one owner, refresh that owner to a clean v0, cut its padding and realign its listings, each pass only when it applies. Use after a correction, a request the user had to repeat, a failed or disappointing cycle, or a cleanup pass over a repository's docs, rules or skills, when the lesson has to change the sources rather than sit in a memo."
+description: "Feed a cycle's lesson back into the sources that made it when a correction, a repeated request or a failed cycle must change them, not sit in a memo. It measures the lesson, questions the requirements it touches, lands it in one owner, refreshes that owner to a clean v0, cuts its padding and realigns its listings, each pass only when it applies. Also use after a disappointing cycle, or for a cleanup pass over a repository's docs, rules or skills."
 ---
 
 Carry a lesson from the output back into the sources that produced it, then leave those sources clean.

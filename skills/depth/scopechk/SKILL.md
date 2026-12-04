@@ -1,6 +1,6 @@
 ---
 name: scopechk
-description: "Check whether an item falls inside a target's existing scope, as the target's own written sources define it; it never sets or narrows the scope of a piece of work. Use before a skill, script, module, rule, feature, doc section, or file is added to, moved into, promoted into, merged into, or upstreamed to a suite, repository, plugin, package, or document, and when someone asks whether X is in scope for Y, whether X belongs in Y, or which of several homes should own X."
+description: "Check whether an item falls inside a target's written scope before it is added, moved, merged or upstreamed there, or when asked where it belongs. The target's own written sources define that scope; it never sets or narrows the scope of a piece of work. Use before a skill, script, module, rule, feature, doc section, or file is added to, moved into, promoted into, merged into, or upstreamed to a suite, repository, plugin, package, or document, and when someone asks whether X is in scope for Y, whether X belongs in Y, or which of several homes should own X."
 ---
 
 Check whether an item falls inside a target's existing scope before it lands there.

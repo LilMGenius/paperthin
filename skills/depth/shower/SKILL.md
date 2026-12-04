@@ -1,6 +1,6 @@
 ---
 name: shower
-description: "Cold-read the artifact you're focused on from a fresh, zero-context sub-session to confirm it stands on its own: a shower-thought reset for accumulated session bias. Use when a long session has worn away your fresh eyes and you can no longer tell whether the artifact in focus is clear to someone with no prior context; before a handoff, publish, or merge; or when you want a clean-room comprehension smoke test. Spawns a separate context-free reviewer; it diagnoses, it does not fix."
+description: "Cold-read the focused artifact in a zero-context sub-session when a long session has worn away your fresh eyes, or before a handoff, publish or merge. It confirms the artifact stands on its own: a shower-thought reset for accumulated session bias. Also use when you can no longer tell whether the artifact is clear to someone with no prior context, or want a clean-room comprehension smoke test. Spawns a separate context-free reviewer; it diagnoses, it does not fix."
 ---
 
 Have a reader outside the session check whether the artifact stands on its own.

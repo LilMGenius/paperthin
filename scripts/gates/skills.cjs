@@ -13,6 +13,12 @@ const KEYS = ['name', 'description', 'license', 'allowed-tools', 'metadata', 'di
 const NAME_MAX = 64;
 // skill-creator's agents/openai.yaml rules: hosts list a skill by its display name and a 25 to 64 character blurb, and its default prompt names $<skill> so the picker inserts a call that resolves.
 const BLURB = [25, 64];
+// A host listing many skills cuts each description short (Codex 0.167.0 kept 158 to 160 characters of 339 entries), so a model-invoked description says when to use it inside the first WHEN_WINDOW:
+// "use when", "use before", "use for" and the like, an opening When, Whenever, Before or After, or a mid-sentence when, whenever or before clause, each followed by two whole words inside the window.
+// A mid-sentence "after" is not one, since "after approval" names a step; neither is a clause the window cuts mid-word.
+const WHEN_WINDOW = 150;
+const WHEN_CUE = /(?:\buse (?:it |them )?(?:when|whenever|before|after|right after|for)|^(?:when|whenever|before|after)|\b(?:when|whenever|before))(?:[\s,]+[^\s,.;:]+){2}(?=[\s,.;:])/i;
+const statesWhen = (description) => WHEN_CUE.test(description.slice(0, WHEN_WINDOW) + (description.length > WHEN_WINDOW ? '' : ' '));
 
 // A failure names the line and column, since a plain value holding ": " parses as a nested mapping and the host drops the skill.
 function parseYaml(file, source, version, firstLine) {
@@ -69,6 +75,7 @@ function checkSkill(root, file, problems) {
   else if (data.description.length > DESCRIPTION_MAX) problems.push(problem(file, 3, 'description is ' + data.description.length + ' characters, over ' + DESCRIPTION_MAX + '; write a description, not a paragraph'));
   const userInvoked = data['disable-model-invocation'] === true;
   if (userInvoked && /\bUse when\b/.test(data.description)) problems.push(problem(file, 3, 'a user-invoked description is read by a person browsing commands; drop its "Use when" triggers'));
+  if (!userInvoked && typeof data.description === 'string' && !statesWhen(data.description)) problems.push(problem(file, 3, 'a model-invoked description says when to use it within its first ' + WHEN_WINDOW + ' characters, all a host listing many skills may show; open on the occasion or put "Use when ..." there'));
 
   const yamlFile = dir + '/agents/openai.yaml';
   if (!isFile(root, yamlFile)) problems.push(problem(yamlFile, 0, 'missing; every skill carries its Codex metadata'));

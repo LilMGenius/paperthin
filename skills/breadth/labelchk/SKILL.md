@@ -1,6 +1,6 @@
 ---
 name: labelchk
-description: "Judge which short labels belong on one item, or on each item of a batch, by the vocabulary and limits of the place they sit in: issue and pull request labels, repository topics, package or marketplace keywords, store categories, blog tags, hashtags. Returns the labels to attach, detach and propose, each with a reason and evidence, in the order a searcher needs; read-only, it applies nothing. Use when an issue or pull request needs labels, when a repository's topics or a package's keywords should match what it is now, when choosing a category, tags or hashtags for a release or a post, or when asked which labels fit."
+description: "Judge which short labels belong on an item when an issue or pull request needs labels, or a repository, package, release or post needs topics or tags. Each is weighed by the vocabulary and limits of the place it sits in, for one item or each item of a batch: issue and pull request labels, repository topics, package or marketplace keywords, store categories, blog tags, hashtags. Returns the labels to attach, detach and propose, each with a reason and evidence, in the order a searcher needs; read-only, it applies nothing. Also use when a repository's topics or a package's keywords should match what it is now, when choosing a category, tags or hashtags for a release or a post, or when asked which labels fit."
 ---
 
 Judge the labels for an item by the vocabulary of the place they sit in, and stop before applying any.
