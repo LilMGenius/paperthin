@@ -11,7 +11,8 @@
 //        node schedule.mjs run [--name <job>] [--home <dir>] [--skip <skill>]...
 //        node schedule.mjs uninstall [--name <job>]
 // --home points the skills CLI at another home directory (a throwaway one in a test); it is written into the job.
-// --skip names a catalog skill the user declined, which no run adds; install writes each one into the job.
+// --skip names a catalog skill the user declined, which no run adds; install writes each one into the job and reports
+// any that holds back no Current catalog skill.
 // Exit codes: 0 done (status: the job is registered); 1 a run, a scheduler command or a status lookup failed; 2 usage.
 import { spawnSync } from 'node:child_process';
 import { existsSync, mkdirSync, readFileSync, realpathSync, rmSync, statSync, writeFileSync } from 'node:fs';
@@ -35,6 +36,7 @@ const UPSTREAM = 'LilMGenius/paperthin';
 const LATEST = 'https://github.com/' + UPSTREAM + '/releases/latest';
 const CATALOG_AT = (tag) => 'https://raw.githubusercontent.com/' + UPSTREAM + '/' + encodeURIComponent(tag) + '/skills/breadth/re0-upgrade/SKILL.md';
 const CRON_MARK = ' # paperthin-job:';
+const SKILL_MD = join(dirname(fileURLToPath(import.meta.url)), '..', '..', 'SKILL.md');
 
 class Usage extends Error {}
 
@@ -158,8 +160,14 @@ export function heldBack(rules, skip) {
   return [...new Set(skip.map((name) => (rules.finals.has(name) ? rules.finals.get(name) : name)).filter(Boolean))];
 }
 
-// skills update warns about a skill deleted upstream, keeps it and still exits 0, and the job removes nothing, so a
-// renamed or retired name stays installed until re0-upgrade runs. The log line names each one, and status repeats it.
+// A --skip install takes that holds back no Current catalog skill (a typo, a retired name) is reported, not refused.
+export function skipOutsideCatalog(rules, skip) {
+  const current = new Set(rules.catalog);
+  return skip.filter((name) => !current.has(rules.finals.has(name) ? rules.finals.get(name) : name));
+}
+
+// The job removes nothing, so a renamed or retired name still installed after skills update stays until re0-upgrade
+// runs. The log line names each one, and status repeats it.
 const STALE = 'stale, kept until re0-upgrade removes them: ';
 
 export function staleNote(rules, installed) {
@@ -167,6 +175,11 @@ export function staleNote(rules, installed) {
   if (!stale.length) return null;
   return STALE + stale.map(({ name, replacement }) => name + (replacement ? ' (now ' + replacement + ')' : ' (retired)')).join(', ');
 }
+
+// The run's catalog line names the skills its --skip held back, renames resolved, and status repeats them as declined:
+// an empty list when that run read the catalog and held back nothing, null when it never read the catalog.
+const CATALOG = 'catalog of ';
+const DECLINED = '; declined, never added: ';
 
 const RUN_LINE = /^=== run (\S+)$/;
 const EXIT_LINE = /^=== exit (-?\d+) (\S+)$/;
@@ -188,7 +201,9 @@ export function lastRun(log) {
   const lines = last.trimEnd().split('\n');
   const exit = EXIT_LINE.exec(lines.at(-1));
   const stale = lines.find((line) => line.startsWith(STALE));
-  return { started: RUN_LINE.exec(lines[0])[1], ended: exit ? exit[2] : null, exit: exit ? Number(exit[1]) : null, stale: stale ? stale.slice(STALE.length) : null };
+  const read = lines.find((line) => line.startsWith(CATALOG));
+  const declined = read ? (read.includes(DECLINED) ? read.slice(read.indexOf(DECLINED) + DECLINED.length).split(', ') : []) : null;
+  return { started: RUN_LINE.exec(lines[0])[1], ended: exit ? exit[2] : null, exit: exit ? Number(exit[1]) : null, stale: stale ? stale.slice(STALE.length) : null, declined };
 }
 
 export function logFile(platform, env, home, name) {
@@ -255,7 +270,7 @@ async function runOnce({ name, home, skip }) {
     const installed = existsSync(skillsDir) ? readInstalled(skillsDir) : [];
     const declined = heldBack(rules, skip);
     const add = namesToAdd(catalog, installed, declined);
-    note('catalog of ' + tag + ': ' + catalog.length + ' skills; installed in ' + skillsDir + ': ' + installed.length + '; to add: ' + (add.length ? add.join(', ') : 'none') + (declined.length ? '; declined, never added: ' + declined.join(', ') : ''));
+    note(CATALOG + tag + ': ' + catalog.length + ' skills; installed in ' + skillsDir + ': ' + installed.length + '; to add: ' + (add.length ? add.join(', ') : 'none') + (declined.length ? DECLINED + declined.join(', ') : ''));
     const stale = staleNote(rules, installed);
     if (stale) note(stale);
     if (add.length) {
@@ -431,10 +446,11 @@ export async function main(argv) {
     if (verb === 'run') return await runOnce({ name, home, skip });
     if (verb === 'status') return status(name);
     const [platform, os] = adapter();
+    const outside = verb === 'install' ? skipOutsideCatalog(readRules(readFileSync(SKILL_MD, 'utf8')), skip) : [];
     // The job keeps the path it was installed from: an installed skill's link path survives every skills update.
     if (verb === 'install') os.install({ name, home, skip, node: process.execPath, script: resolve(process.argv[1]) });
     else if (os.query(name).registered) os.remove(name);
-    console.log(JSON.stringify({ name, platform, ...(verb === 'install' ? { installed: true, skip } : { uninstalled: true }) }, null, 2));
+    console.log(JSON.stringify({ name, platform, ...(verb === 'install' ? { installed: true, skip, skipOutsideCatalog: outside } : { uninstalled: true }) }, null, 2));
     return 0;
   } catch (error) {
     console.error('re0-upgrade schedule: ' + error.message);

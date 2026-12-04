@@ -5,7 +5,7 @@ import { mkdtempSync, readFileSync, rmSync, symlinkSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { cronInstall, cronRemove, heldBack, jobArgs, lastRun, launchdPlist, logFile, namesToAdd, npxCommand, readArgs, rotate, staleNote, systemdUnits, tagFromRedirect, windowsTask } from './schedule.mjs';
+import { cronInstall, cronRemove, heldBack, jobArgs, lastRun, launchdPlist, logFile, namesToAdd, npxCommand, readArgs, rotate, skipOutsideCatalog, staleNote, systemdUnits, tagFromRedirect, windowsTask } from './schedule.mjs';
 import { readRules } from '../upgrade.mjs';
 
 const here = dirname(fileURLToPath(import.meta.url));
@@ -102,7 +102,13 @@ test('a decline follows its skill through a later rename, and a retired one hold
   assert.deepEqual(heldBack(rules, ['catchup', 'recap0']), ['recap0'], 'each name once');
 });
 
-test('the run names each stale name it leaves installed, since skills update keeps a skill deleted upstream', () => {
+test('install names each --skip that holds back no Current catalog skill, a typo or a retired name', () => {
+  const rules = readRules(readFileSync(join(here, '..', '..', 'SKILL.md'), 'utf8'));
+  assert.deepEqual(skipOutsideCatalog(rules, ['hate', 'hatee', 'catchup', 're0-decide']), ['hatee', 're0-decide']);
+  assert.deepEqual(skipOutsideCatalog(rules, []), []);
+});
+
+test('the run names each stale name still installed after the update, since the job removes nothing', () => {
   const rules = readRules(readFileSync(join(here, '..', '..', 'SKILL.md'), 'utf8'));
   assert.equal(staleNote(rules, ['catchup', 're0-decide', 'recap0', 're0', 'someone-else']), 'stale, kept until re0-upgrade removes them: catchup (now recap0), re0-decide (retired)');
   assert.equal(staleNote(rules, ['recap0', 're0']), null, 'a current install has nothing to name');
@@ -114,8 +120,8 @@ test('the log keeps the last N runs and reports the newest, a crashed run withou
   let log = '';
   for (let n = 1; n <= 5; n += 1) log = rotate(log, block(n, n === 4 ? 1 : 0), 3);
   assert.equal(log, block(3, 0) + block(4, 1) + block(5, 0));
-  assert.deepEqual(lastRun(log), { started: '2026-11-05T00:00:00.000Z', ended: '2026-11-05T00:01:00.000Z', exit: 0, stale: null });
-  assert.deepEqual(lastRun(rotate(log, block(6), 3)), { started: '2026-11-06T00:00:00.000Z', ended: null, exit: null, stale: null });
+  assert.deepEqual(lastRun(log), { started: '2026-11-05T00:00:00.000Z', ended: '2026-11-05T00:01:00.000Z', exit: 0, stale: null, declined: null });
+  assert.deepEqual(lastRun(rotate(log, block(6), 3)), { started: '2026-11-06T00:00:00.000Z', ended: null, exit: null, stale: null, declined: null });
   assert.equal(lastRun(''), null);
 });
 
@@ -124,6 +130,14 @@ test('status carries the stale names the last run logged, so it points back to r
   const logged = block(7, 0).replace('out 7\n', 'out 7\n' + staleNote(rules, ['catchup', 'recap0']) + '\n');
   assert.equal(lastRun(rotate(block(6, 0), logged)).stale, 'catchup (now recap0)');
   assert.equal(lastRun(rotate(logged, block(8, 0))).stale, null, 'only the newest run counts');
+});
+
+test('status carries the skills the last run held back, so the plan reads the declines from the script', () => {
+  const read = 'catalog of v1.6.0: 45 skills; installed in /h/.agents/skills: 43; to add: none';
+  const ran = (line) => '=== run 2026-11-09T00:00:00.000Z\n' + line + '\n=== exit 0 2026-11-09T00:01:00.000Z\n';
+  assert.deepEqual(lastRun(ran(read + '; declined, never added: hate, recap0')).declined, ['hate', 'recap0']);
+  assert.deepEqual(lastRun(rotate(ran(read + '; declined, never added: hate'), ran(read))).declined, [], 'the newest run read the catalog and held back nothing');
+  assert.equal(lastRun(ran('failed: skills update exited 1')).declined, null, 'a run that never read the catalog cannot say');
 });
 
 test('one known log path per OS', () => {
