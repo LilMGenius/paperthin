@@ -274,6 +274,27 @@ test('fold lists another author, refuses another committer\'s diff and stops on 
   assert.match(conflict.stderr, new RegExp('replaying ' + late + ' into ' + a + ' conflicts'));
 });
 
+test('fold names each kept message that still mentions a folded commit, and a redo rewords it to cite the kept one', () => {
+  const { dir, git, commit, base, a, b, c } = threeCommits('fold-mentions');
+  const fix = commit('a.txt', 'a fixed\n', 'fix(a): fix a', { ad: '5000 +0900', cd: '5000 +0900' });
+  const d = commit('d.txt', 'd\n', 'fix(d): add d\n\n- follows ' + cite(fix) + '\n- after "fix(a): fix a"\n', { ad: '6000 +0900', cd: '6000 +0900' });
+  const out = run(['fold', '--repo', dir, '--base', base, '--into', a, '--fold', fix]);
+  assert.equal(out.status, 0, out.stderr);
+  assert.deepEqual(out.json.mentions, [
+    { commit: d, new: out.json.map[d], names: fix, text: cite(fix) },
+    { commit: d, new: out.json.map[d], names: fix, text: 'fix(a): fix a' },
+  ], 'a folded commit leaves, so a kept message naming it by id or subject is a mention');
+  const messages = mkdtempSync(join(scratch, 'msgs-'));
+  writeFileSync(join(messages, d + '.txt'), 'fix(d): add d\n\n- follows ' + cite(a) + '\n');
+  const again = run(['fold', '--repo', dir, '--base', base, '--into', a, '--fold', fix, '--messages', messages]);
+  assert.equal(again.status, 0, again.stderr);
+  const { map, new: tip, mentions } = again.json;
+  assert.deepEqual(mentions, []);
+  assert.deepEqual(git(['rev-list', '--reverse', base + '..' + tip]).split('\n'), [map[a], map[b], map[c], map[d]]);
+  assert.equal(git(['log', '-1', '--format=%B', map[d]]), 'fix(d): add d\n\n- follows ' + map[a].slice(0, cite(a).length), 'the redo cites the commit the fix now lives in');
+  assert.equal(run(['verify', '--repo', dir, '--old', d, '--new', tip, '--folded', fix]).status, 0);
+});
+
 test('a rebuild signs the user\'s unsigned commit and a message citing a rebuilt commit cites its new id', () => {
   const { dir, git, commit, base, a, b, c } = threeCommits('resign');
   const d = commit('d.txt', 'd\n', 'fix(d): add d\n\n- follows ' + a.slice(0, 9) + ' and ' + cite(c) + ', not deadbee\n', { ad: '5000 +0900', cd: '5000 +0900', unsigned: true });
