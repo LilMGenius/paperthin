@@ -302,6 +302,42 @@ test('a skills README that never names a shipped skill fails once per skill it l
   assert.match(cliAt(tmpdir(), '--rules').stdout, /^R13 +README\.md +app=off cli=off library=off skills=fail /m);
 });
 
+test('a Proof picture, the run doc it links and the repeat line that doc holds pass R6 and R2 in every kind', () => {
+  const readme = [
+    '# Level kit', '', '### Levels you can play the moment they are made', '',
+    'Level kit writes a playable level from one sentence.', '',
+    '![A level made from one sentence](captures/level.png)', '',
+    'The ask, the level and its time and cost are in [the run](evidence/run-1/README.md).', '',
+    '## Install', '', '\x60\x60\x60sh', 'npx level-kit', '\x60\x60\x60', '',
+    '## Difference', '',
+    'Repeat both runs with \x60node bench/scripts/compare.mjs\x60.', '',
+  ].join('\n');
+  const files = { 'README.md': readme, 'AGENTS.md': '# Agents\n', 'captures/level.png': 'png', 'evidence/run-1/README.md': '# Run 1\n\nRepeat: \x60node bench/scripts/compare.mjs\x60\n' };
+  for (const kind of ['app', 'cli', 'skills']) assert.deepEqual(ids(audit(repo(files), { kind }).readme), [], kind);
+  // A path named rather than embedded or linked, a link to a transcript, and a script no linked doc holds still fail an app.
+  const residue = readme + 'Logs: evidence/run-1/session.jsonl and [the transcript](evidence/run-1/session.jsonl).\nThen \x60node scripts/gate.mjs\x60.\n';
+  assert.deepEqual(ids(audit(repo({ ...files, 'README.md': residue }), { kind: 'app' }).readme), ['R6:20', 'R2:21']);
+  assert.deepEqual(ids(audit(repo({ ...files, 'README.md': '[![poster](captures/poster.gif)](captures/theme.mp4)\n' }), { kind: 'app' }).readme), [], 'a poster linked to its kept original is shown, not named');
+  assert.deepEqual(ids(audit(repo({ ...files, 'evidence/run-1/README.md': '# Run 1\n' }), { kind: 'app' }).readme), ['R2:19'], 'a repeat line no linked doc holds is still a script invoked by path');
+});
+
+test('Proof, Usage and the capture step share one trigger, output a reader sees or hears', () => {
+  const parts = skillDoc.split('## Workflow')[1].split('## Rules')[0];
+  for (const lead of ['**Proof.**', '**Usage.**']) assert.match(parts.split(lead)[1].split('\n')[0], /sees or hears/, lead);
+  assert.match(steps[6].split('\n')[0], /sees or hears/, 'step 7 lead');
+  assert.doesNotMatch(parts, /a reader can see|its user looks at/);
+  assert.match(skillDoc.split('## Verification')[1], /hears/, 'Verification checks a heard output too');
+});
+
+test('the worked example shows a Difference from a committed run it links, with where the alternative wins', () => {
+  const after = fixture('after');
+  const difference = after.split(/^## Difference$/m)[1]?.split(/^## /m)[0] ?? '';
+  assert.match(difference, /\]\(\.\/bench\/[^)]+\.md\)/, 'the run doc is linked');
+  assert.match(difference, /Not measured:/);
+  assert.ok(after.indexOf('## Install') < after.indexOf('## Difference'), 'Install stays the first section');
+  assert.deepEqual(audit(repo({ 'README.md': after, 'AGENTS.md': '# Agents\n', 'bench/convert-20/README.md': '# Run\n' }), { kind: 'skills' }).readme.hits, []);
+});
+
 
 const png = (w, h, size = 24) => { const b = Buffer.alloc(size); Buffer.from('89504e470d0a1a0a', 'hex').copy(b); b.write('IHDR', 12); b.writeUInt32BE(w, 16); b.writeUInt32BE(h, 20); return b; };
 const jpeg = (w, h) => Buffer.from([0xff,0xd8,0xff,0xc0,0,11,8,h>>8,h&255,w>>8,w&255,1,1,0x11,0,0xff,0xd9]);
@@ -541,7 +577,7 @@ test('--rules prints every rule id the local and the host audit report, each id 
   for (const f of auditHost(s).findings) assert.ok(rows.includes(f.id), f.id + ' is printed by --rules');
 });
 
-test('a manifest description that is not README\'s promise sentence warns in the local audit', () => {
+test('a manifest description that is not README\'s promise warns in the local audit', () => {
   const m5 = (files) => audit(repo({ 'AGENTS.md': '# Agents\n', ...files }), { kind: 'library' }).manifests.hits.filter((h) => h.id === 'M5');
   const drift = audit(repo({ 'README.md': '# x\n\nA different promise entirely.\n', 'AGENTS.md': '# Agents\n', 'package.json': JSON.stringify({ name: 'x', description: 'Convert documents.' }) }), { kind: 'library' });
   assert.deepEqual(drift.manifests.hits.filter((h) => h.id === 'M5').map((h) => h.sev + ' ' + h.file + ' ' + h.text), ['warn package.json package.json: Convert documents. (README: A different promise entirely.)']);
@@ -552,7 +588,9 @@ test('a manifest description that is not README\'s promise sentence warns in the
   assert.deepEqual(m5({ 'package.json': JSON.stringify({ description: 'Convert documents.' }) }), [], 'with no README there is no promise to compare');
   assert.match(cliAt(tmpdir(), '--rules').stdout, /^M5  manifests app=warn cli=warn library=warn skills=warn /m);
   const verify = skillDoc.split('## Verification')[1];
-  assert.match(verify, /every description the manifests carry is step 6's promise sentence/i);
+  assert.match(verify, /every description the manifests carry is step 6's promise\b/i);
+  const align = steps.find((s) => /^\d+\. \*\*Align the manifests/.test(s));
+  assert.match(align, /the owner's ruled text word for word where there is one, and never the shortfall sentence after it/, 'a ruled opening is projected as it stands and a shortfall stays in README');
 });
 
 test('a marketplace file\'s plugins[].skills lists answer to the skill folders', () => {

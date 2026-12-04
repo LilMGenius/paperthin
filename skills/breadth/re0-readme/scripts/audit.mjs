@@ -215,7 +215,7 @@ export function fixHost(name, surface, run = spawnSync) {
 }
 
 
-// README's opening, the promise sentence a description is held to: its first prose line as GitHub renders it (a <br> is
+// README's opening, the promise a description is held to: its first prose line as GitHub renders it (a <br> is
 // a line break and emphasis markers are not text), cut to as many sentences as the description it is compared with.
 const splitSentences = (text) => text.match(/[^.!?]*[.!?]+(?=\s|$)/g)?.map((s) => s.trim()) || [text];
 export function readmeOpening(readme, description = '') {
@@ -317,11 +317,11 @@ export function buildRules(localDirs) {
   const rule = (id, file, why, re, sev) => ({ id, file, why, re, sev });
   return [
     rule('R1', 'README.md', 'a check, lint, test or gate command', /(^|[\s\x60])(pnpm|npm|yarn|bun|corepack|npx|cargo|make|go|python3?|uv|poetry|mvn|gradle)\s+(run\s+|-r\s+)?(check|lint|test|typecheck|verify|sweep|walk|gate|audit)[\w:.-]*/i, README_SEV),
-    rule('R2', 'README.md', 'a repository script invoked by path', /(^|[\s\x60])(node|python3?|bash|sh|bun|deno)\s+[\w./-]*scripts\/[\w./-]+/, README_SEV),
+    rule('R2', 'README.md', 'a repository script invoked by path that no doc the README links holds as a run\'s repeat command', /(^|[\s\x60])(node|python3?|bash|sh|bun|deno)\s+[\w./-]*scripts\/[\w./-]+/, README_SEV),
     rule('R3', 'README.md', 'a port number', /\b(localhost|127\.0\.0\.1|0\.0\.0\.0):\d{2,5}\b|\bport\s*:?\s*\d{2,5}\b/i, README_SEV),
     rule('R4', 'README.md', 'an environment variable being set or prescribed', /(^|[\s\x60(])[A-Z][A-Z0-9]*_[A-Z0-9_]{2,}=|\b(set|export|give|pass|with)\s+\x60?[A-Z][A-Z0-9]*_[A-Z0-9_]{2,}\x60?(\s|=|$)/, README_SEV),
     rule('R5', 'README.md', 'a loop-state or local-only path', new RegExp(dirs + LOCAL_FILE), README_SEV),
-    rule('R6', 'README.md', 'an evidence, capture or transcript path', /(?<![\w-])(evidence|transcripts?|screencasts?|captures?|rollouts?)\/[\w.-]+/i, README_SEV),
+    rule('R6', 'README.md', 'an evidence, capture or transcript path named, not embedded or linked as a doc, picture, sound or video', /(?<![\w-])(evidence|transcripts?|screencasts?|captures?|rollouts?)\/[\w.-]+/i, README_SEV),
     rule('R7', 'README.md', 'loop or harness vocabulary', /\b(checkpoint(ed|s)?|sub-?agents?|context window|compaction|force[- ]with[- ]lease|orphan commit|signed commits?|--porcelain|quality gate|gate is green|gates? (are|were) green)\b/i, { ...README_SEV, skills: 'off' }),
     rule('R8', 'README.md', 'a process obligation on the reader (before committing, must pass, run before)', /\b(before (committing|merging|opening a PR|a commit)|must (be|pass|stay) green|run (this|these|it) before)\b/i, README_SEV),
     rule('R9', 'README.md', 'a code fence whose first command is a check', null, README_SEV),
@@ -410,6 +410,27 @@ export function parse(text) {
   return { lines, fences };
 }
 
+// A README shows a reader a committed run's result: a picture embedded, and a doc, picture, sound or video linked, are
+// what the reader opens, never a path left behind, so R6 reads a line without them. A poster is read before the link
+// around it, so a linked video is dropped whole.
+const SHOWN = /\.(md|png|jpe?g|gif|webp|svg|mp4|webm|mov|mp3|wav|ogg|flac|m4a)$/i;
+const shown = (target) => SHOWN.test(target.replace(/[?#].*$/, ''));
+const LINK = (embed) => new RegExp((embed ? '!' : '') + '\\[[^\\]]*\\]\\(\\s*<?([^)\\s>]+)>?(?:\\s+"[^"]*")?\\s*\\)', 'g');
+export function withoutShown(raw) {
+  return raw
+    .replace(LINK(true), (m, target) => (shown(target) ? ' ' : m))
+    .replace(LINK(false), (m, target) => (shown(target) ? ' ' : m))
+    .replace(/<(?:img|video|audio|source)\b[^>]*\bsrc\s*=\s*["']([^"']+)["'][^>]*>/gi, (m, target) => (shown(target) ? ' ' : m))
+    .replace(/\bhref\s*=\s*["']([^"']+)["']/gi, (m, target) => (shown(target) ? ' ' : m));
+}
+
+// The local Markdown docs a README links, read once: a run doc there holds the command that repeats its run, and that
+// command in README is the run's, not an agent's gate.
+function linkedDocs(root, text) {
+  const paths = [...text.matchAll(/\]\(\s*<?([^)\s>#?]+\.md)/gi), ...text.matchAll(/\bhref\s*=\s*["']([^"'#?]+\.md)/gi)].map((m) => m[1]);
+  return [...new Set(paths)].filter((path) => !/^[a-z][a-z0-9+.-]*:/i.test(path) && !outsideRoot(root, path) && existsSync(join(root, path)) && statSync(join(root, path)).isFile()).map((path) => readFileSync(join(root, path), 'utf8'));
+}
+
 // A guide kept only as CLAUDE.md is scanned under the AGENTS.md rules, so `as` names the rules a file answers to.
 function scan(root, file, kind, rules, as = file) {
   const path = join(root, file);
@@ -432,10 +453,17 @@ function scan(root, file, kind, rules, as = file) {
     if (count > GUIDE_LINES) add('A6', GUIDE_LINES + 1, count + ' lines');
   }
   const live = rules.filter((r) => r.file === as && r.re && r.sev[kind] !== 'off');
+  const docs = as === 'README.md' ? linkedDocs(root, text) : [];
+  // Every script a line invokes is a repeat command some linked doc holds.
+  const repeats = (r, raw) => [...raw.matchAll(new RegExp(r.re.source, 'g'))].every((m) => docs.some((doc) => doc.includes(m[0].replace(/^[\s\x60]/, ''))));
   for (const line of lines) {
     if (!line.raw.trim()) continue;
     if (line.code && (as === 'AGENTS.md' || kind !== 'app')) continue;
-    for (const r of live) if (r.re.test(line.raw)) hits.push({ line: line.n, id: r.id, sev: r.sev[kind], why: r.why, text: line.raw.trim().slice(0, 120) });
+    for (const r of live) {
+      if (!r.re.test(r.id === 'R6' ? withoutShown(line.raw) : line.raw)) continue;
+      if (r.id === 'R2' && repeats(r, line.raw)) continue;
+      hits.push({ line: line.n, id: r.id, sev: r.sev[kind], why: r.why, text: line.raw.trim().slice(0, 120) });
+    }
   }
   const r9 = rules.find((r) => r.id === 'R9');
   if (file === 'README.md' && r9.sev[kind] !== 'off') {
@@ -508,7 +536,7 @@ export const MANIFEST_RULES = Object.freeze([
   { id: 'M2', why: 'a manifest address names another repository of the same owner' },
   { id: 'M3', why: 'a plugin skills list and the skill folders disagree' },
   { id: 'M4', why: 'a skill folder whose agents/openai.yaml is missing or never names $<skill>' },
-  { id: 'M5', sev: 'warn', why: 'a manifest description is not README\'s promise sentence' },
+  { id: 'M5', sev: 'warn', why: 'a manifest description is not README\'s promise' },
 ].map((r) => ({ sev: 'fail', ...r })));
 export const normalizeName = (name) => String(name).replace(/^@[^/]+\//, '').toLowerCase().replace(/[^a-z0-9]/g, '');
 

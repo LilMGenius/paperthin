@@ -12,6 +12,19 @@ npx -y skills@latest add example/samplekit --global --agent '*' --skill '*' -y
 
 Rather not pick? Hand an agent `https://github.com/example/samplekit`.
 
+## Difference
+
+The same 20 received files (HTML pages and CSV and ODS spreadsheets) went once through `$doc-batch` and once to a plain agent session asked to convert each to Markdown, with no SampleKit. [The run](./bench/convert-20/README.md) keeps both asks, every output, and how time and list price were counted.
+
+| What you get | Plain session | SampleKit |
+| --- | --- | --- |
+| Files that open in the target tool | 15 of 20 | 20 of 20 |
+| Tables kept as tables | 3 of 9 | 9 of 9 |
+| What changed, listed per file | 0 of 20 | 20 of 20 |
+| Time and list price | 6 min, $0.41 | 9 min, $0.62 |
+
+The plain session is faster and cheaper, and both drop the HTML pages' styles. Not measured: a second run of either ask, and files over 5 MB.
+
 ## Use
 
 - `$doc-convert` turns one file into another format.
