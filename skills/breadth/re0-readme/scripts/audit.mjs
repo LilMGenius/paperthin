@@ -635,6 +635,7 @@ export function auditManifests(root) {
 const GUIDES = ['README.md', 'AGENTS.md', 'CLAUDE.md'];
 export const DROP_RULE = Object.freeze({ id: 'D1', why: 'held at the given commit, found in no current guide nor a doc they link' });
 export const SENTENCE_RULE = Object.freeze({ id: 'D2', why: 'a sentence held at the given commit whose words no current guide sentence nor a linked doc mostly holds' });
+export const NAME_RULE = Object.freeze({ id: 'D3', why: 'names a heading a guide held at the given commit and lacks now, by its anchor or on a line naming the guide, and not its new home' });
 const MIN_WORDS = 5;
 const KEPT_SHARE = 0.6;
 const STOP_WORDS = new Set(('about after also before being both does each every from have here into it\'s just more most must never only other over same some such than that their them then there these they this those through under until very what when where which while will with without would your yours').split(' '));
@@ -675,6 +676,59 @@ export function anchors(text) {
   return found;
 }
 
+// A section a guide moves out or renames keeps no link a gate follows from a skill step, a script comment or a doc that
+// named it in prose, so each heading a guide held at the given commit and lacks now is looked for in every other file of
+// the repository: by its anchor after the guide's file name, or by its title on a line that names the guide. A line that
+// also names a file holding that heading now reaches its new home and is not listed. Titles match case and whole words.
+export function headings(text) {
+  const found = [];
+  for (const { raw, code } of parse(text).lines) {
+    const m = !code && /^#{1,6}\s+(.+?)\s*#*\s*$/.exec(raw);
+    if (!m) continue;
+    const title = m[1].replace(/!?\[([^\]]*)\]\([^)]*\)/g, '$1').replace(/\x60/g, '').replace(/(\*\*|__|\*|_)(?=\S)([^*_]*?\S)\1/g, '$2').trim();
+    const slug = title.toLowerCase().replace(/[^\p{L}\p{N}\s_-]/gu, '').replace(/\s/g, '-');
+    if (title) found.push({ title, slug });
+  }
+  return found;
+}
+const word = (text) => new RegExp('(?<![\\w-])' + escape(text) + '(?![\\w-])');
+function repositoryFiles(root) {
+  const listed = spawnSync('git', ['-C', root, 'ls-files', '-z', '--cached', '--others', '--exclude-standard'], { encoding: 'utf8', maxBuffer: 64 * 1024 * 1024 });
+  if (listed.status !== 0) return [];
+  return [...new Set(listed.stdout.split('\0').filter(Boolean))].flatMap((path) => {
+    const full = join(root, path);
+    if (!existsSync(full) || !statSync(full).isFile() || statSync(full).size > 1024 * 1024) return [];
+    const bytes = readFileSync(full);
+    return bytes.includes(0) ? [] : [{ path, lines: bytes.toString('utf8').split(/\r?\n/) }];
+  });
+}
+function auditNames(root, oldGuides, read) {
+  const gone = oldGuides.flatMap(({ file, text }) => {
+    const kept = new Set(headings(read(file)).map((h) => h.title));
+    return headings(text).filter((h) => !kept.has(h.title)).map((h) => ({ file, ...h }));
+  });
+  if (!gone.length) return [];
+  const files = repositoryFiles(root);
+  const homes = (title) => files.filter((f) => /\.(md|markdown|mdx|txt)$/i.test(f.path) && headings(f.lines.join('\n')).some((h) => h.title === title)).map((f) => f.path);
+  const hits = [];
+  for (const h of gone) {
+    const name = basename(h.file);
+    const anchor = new RegExp(escape(name) + '#' + escape(h.slug) + '(?![\\w-])');
+    const titled = word(h.title);
+    const named = new RegExp('(?<![\\w-])' + escape(name.replace(/\.md$/i, '')) + '(?:\\.md)?(?![\\w-])');
+    const landed = homes(h.title).filter((path) => path !== h.file).flatMap((path) => [path, basename(path)]);
+    for (const f of files) {
+      if (f.path === h.file) continue;
+      f.lines.forEach((raw, i) => {
+        if (!anchor.test(raw) && !(named.test(raw) && titled.test(raw))) return;
+        if (landed.some((path) => raw.includes(path))) return;
+        hits.push({ file: f.path, line: i + 1, id: NAME_RULE.id, sev: 'note', why: NAME_RULE.why + ' (' + h.file + ' "' + h.title + '")', text: raw.trim().slice(0, 120) });
+      });
+    }
+  }
+  return hits;
+}
+
 export function auditDropped(root, since) {
   const git = (...args) => spawnSync('git', ['-C', root, ...args], { encoding: 'utf8' });
   if (git('rev-parse', '--verify', '--quiet', since + '^{commit}').status !== 0) throw new InputError('not a commit: ' + since);
@@ -690,14 +744,17 @@ export function auditDropped(root, since) {
   const current = [...now, ...[...new Set(linked)].filter((path) => !/^[a-z]+:/i.test(path)).map(read)].join('\n');
   const currentSentences = sentences(current);
   const hits = [];
+  const oldGuides = [];
   for (const file of guides(show('AGENTS.md'))) {
     const old = show(file);
     if (old === null) continue;
+    oldGuides.push({ file, text: old });
     const fileHits = [];
     for (const anchor of anchors(old)) if (!current.includes(anchor.text)) fileHits.push({ file, line: anchor.line, id: DROP_RULE.id, sev: 'note', why: DROP_RULE.why, text: anchor.text.slice(0, 120) });
     for (const s of sentences(old)) if (!held(s.words, currentSentences)) fileHits.push({ file, line: s.line, id: SENTENCE_RULE.id, sev: 'note', why: SENTENCE_RULE.why, text: s.text.slice(0, 120) });
     hits.push(...fileHits.sort((a, b) => a.line - b.line));
   }
+  hits.push(...auditNames(root, oldGuides, read).sort((a, b) => a.file.localeCompare(b.file) || a.line - b.line));
   return { file: 'dropped', missing: false, since, hits };
 }
 
@@ -851,7 +908,7 @@ export function main(argv) {
   if (values.rules) {
     for (const r of buildRules([])) console.log(r.id + '  ' + r.file.padEnd(9) + ' ' + KINDS.map((k) => k + '=' + r.sev[k]).join(' ') + '  ' + r.why);
     for (const r of MANIFEST_RULES) console.log(r.id + '  manifests ' + KINDS.map((k) => k + '=' + r.sev).join(' ') + '  ' + r.why);
-    for (const r of [DROP_RULE, SENTENCE_RULE]) console.log(r.id + '  --since   ' + KINDS.map((k) => k + '=note').join(' ') + '  ' + r.why);
+    for (const r of [DROP_RULE, SENTENCE_RULE, NAME_RULE]) console.log(r.id + '  --since   ' + KINDS.map((k) => k + '=note').join(' ') + '  ' + r.why);
     for (const r of HOST_RULES) console.log(r.id + '  --host    ' + KINDS.map((k) => k + '=' + r.sev).join(' ') + '  ' + r.why);
     return 0;
   }
