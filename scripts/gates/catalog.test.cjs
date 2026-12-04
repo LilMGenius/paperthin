@@ -74,6 +74,21 @@ test('the Cursor manifest follows the release version, explicit roster paths, an
   assert.match(run(t, { [file]: null }).join(), /missing; Cursor needs explicit paths/);
 });
 
+test('the root Agent Plugins manifest holds the schema, the registry fields and the release identity', (t) => {
+  const base = JSON.parse(BASE['plugin.json']);
+  const with_ = (change) => run(t, { 'plugin.json': JSON.stringify({ ...base, ...change }) }).join();
+  assert.match(with_({ $schema: 'https://agent-plugins.org/schemas/1.0.1/plugin.schema.json' }), /plugin\.json: \$schema must be/);
+  assert.match(with_({ skills: ['./skills/depth/foo'] }), /field skills is not in the Agent Plugins schema/);
+  assert.match(with_({ name: 'Paper--thin' }), /name must be 1 to 64 lowercase/);
+  assert.match(with_({ version: '0.0.9' }), /version differs from the Claude plugin version/);
+  assert.match(with_({ author: 'x' }), /author must be an object with a name/);
+  assert.match(with_({ author: { name: 'x', twitter: 'y' } }), /author must be an object with a name/);
+  assert.match(with_({ keywords: [] }), /keywords must be package\.json keywords/);
+  assert.match(with_({ license: undefined }), /license must be package\.json license/);
+  assert.match(with_({ homepage: 1 }), /homepage must be a string/);
+  assert.match(run(t, { 'plugin.json': null }).join(), /plugin\.json: missing; Kiro/);
+});
+
 test('plugin.json that is not JSON fails with a problem, not a crash', (t) => {
   assert.match(run(t, { '.claude-plugin/plugin.json': BASE['.claude-plugin/plugin.json'] + ',' }).join(), /plugin\.json: is not valid JSON/);
 });
