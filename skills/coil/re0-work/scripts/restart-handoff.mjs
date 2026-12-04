@@ -43,8 +43,8 @@ try {
     throw new Error('--archive-message does not apply with --snapshot-only, which makes no archive commit.');
   }
   const name = options['archive-name'];
-  if (name !== undefined && !/^[a-z0-9][a-z0-9-]*$/.test(name)) {
-    throw new Error(`--archive-name takes one segment of lowercase letters, digits and hyphens, not starting with a hyphen: ${name}`);
+  if (name !== undefined && (!/^[a-z0-9](?:[a-z0-9-]|\.(?!\.))*$/.test(name) || name.endsWith('.') || name.endsWith('.lock'))) {
+    throw new Error(`--archive-name takes one segment of lowercase letters, digits, hyphens and single dots, starting with a letter or digit and ending in neither a dot nor .lock: ${name}`);
   }
   if (name !== undefined && ['main', options['prepared-branch'] ?? options['restart-branch'] ?? 'restart-v0'].includes(name)) {
     throw new Error(`--archive-name cannot be main or the restart branch, since the archive branch would sit under that branch's name: ${name}`);

@@ -137,6 +137,19 @@ test('an archive name with a slash is a usage error and exits 1', () => {
   assert.equal(run.stdout, '');
 });
 
+test('a stage keeps the dots of its version name, while a doubled or trailing dot and a .lock ending are usage errors', () => {
+  const f = fixture();
+  const run = cli('--repo', f.repo, '--prepared', f.prepared, '--snapshot-only', '--snapshot', join(f.root, 'snap'), '--archive-name', 'pre-v0.1.0');
+  assert.equal(run.status, 0, run.stderr);
+  assert.match(run.stderr, /PASS: archive branch name unused locally and remotely: pre-v0\.1\.0\/20260102-030405/);
+  for (const refused of ['v0..1', 'v0.1.', 'stage.lock']) {
+    const bad = cli('--repo', f.repo, '--prepared', f.prepared, '--snapshot-only', '--archive-name', refused);
+    assert.equal(bad.status, 1, `${refused}: ${bad.stderr}`);
+    assert.match(bad.stderr, new RegExp('--archive-name takes one segment .*: ' + refused.replace(/\./g, '\\.')));
+    assert.equal(bad.stdout, '');
+  }
+});
+
 test('an uppercase archive name, or one that is main or the restart branch, is a usage error and exits 1', () => {
   const f = fixture();
   for (const [args, refusal] of [
