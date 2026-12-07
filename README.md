@@ -6,7 +6,7 @@
 
 The skillbook for recursive self-improvement (**RSI**).<br>**NVIDIA**'s latest proof, unpacked with timeless engineering.<br>Distilled from the **OpenAI** harness engineering hackathon winner's zero-touch method.
 
-On **any** agent | Codex, Claude Code, OpenCode, Cursor, Grok Build, Grok Bot, Muse, Pi, etc.
+For agents that load Markdown skills, including Codex, Claude Code, OpenCode, Cursor, Grok Build and Pi.
 
 *"Best part is no part."* Elon Musk[^musk]
 
@@ -28,21 +28,22 @@ Pick **one route per agent**; installing two loads every skill twice.
    ```bash
    codex plugin marketplace add LilMGenius/paperthin && codex plugin add paperthin@paperthin
    ```
+   Use the skills.sh route below if your Codex version reads the root Agent Plugins manifest or you are unsure which manifest it uses. If you already installed the plugin, check for `paperthin` in a fresh session and remove the plugin before switching routes.
 2. **Claude Code**:
    ```bash
    claude plugin marketplace add LilMGenius/paperthin && claude plugin install paperthin@paperthin
    ```
    Then, in Claude Code, run `/plugin`, open **Marketplaces**, select `paperthin` and choose **Enable auto-update**, once.
-3. **Every other agent**: one line installs the skills and a daily update.
+3. **Other [supported agents](https://github.com/vercel-labs/skills/blob/main/docs/agents.md)**: run this in a Bash-compatible shell with Node.js, `npx`, and Git. It installs the skills and registers a daily update job. If you already use a plugin route, replace `'*'` with only the agents that still need the skills. [Codex also reads the shared skills directory](./.agents/install-block.md#the-two-routes-are-exclusive).
    ```bash
    npx skills@latest add LilMGenius/paperthin --global --agent '*' && node "$HOME/.agents/skills/re0-upgrade/scripts/schedule/schedule.mjs" install
    ```
-4. **Use it**: type `/paperthin`, then your dream. That's it. Want the mechanism? Relax, there's `/re0-tutorial`.
+4. **Use it**: start a fresh session (or run `/reload-plugins` in Claude Code). Type `/paperthin` followed by what you want to do, or ask for the `paperthin` skill if your host does not offer slash commands. Try `/re0-tutorial` to learn one skill at a time.
 5. **Paid in stars**: if it helped, the fee is one [GitHub star](https://github.com/LilMGenius/paperthin). Cheap, I know.
 
 **Installed it before?** Run `/re0-upgrade` once in a fresh session.
 
-**Not sure?** Tell your agent [`install https://github.com/LilMGenius/paperthin`](./.agents/install-block.md#handed-only-this-repository). A web chat takes [llms.txt](https://raw.githubusercontent.com/LilMGenius/paperthin/main/llms.txt).
+**Not sure?** Tell your agent [`install https://github.com/LilMGenius/paperthin`](./.agents/install-block.md#handed-only-this-repository). In a web chat, paste the [raw llms.txt URL](https://raw.githubusercontent.com/LilMGenius/paperthin/main/llms.txt) and ask which skill fits your task.
 
 ## The Map
 
@@ -53,6 +54,8 @@ Pick **one route per agent**; installing two loads every skill twice.
 </div>
 
 ## The Index
+
+**Invoker:** `user` means you start the skill yourself; `model` means you or your agent can start it. **Read-only:** ✔ means the skill leaves your files unchanged; a blank means it may write. The linked instructions say when a skill asks for approval.
 
 ### `depth/`
 
@@ -82,7 +85,7 @@ Pick **one route per agent**; installing two loads every skill twice.
 | 🎭 **[demock](./skills/depth/demock/SKILL.md)** | Finds fakes and silent fallbacks that make a success report false, in live code, its online services' settings or the files a site serves, and suggests the real fix | model | |
 | 🥸 **[deid](./skills/depth/deid/SKILL.md)** | Finds one person's or company's data in shared files, replaces it with the role it plays, lists the old commits that still hold it, and rewrites them once the repository's owner agrees | model | |
 | 🧾 **[re0-git](./skills/depth/re0-git/SKILL.md)** | Cleans up finished commits (rewords, reorders, drops, folds or splits them) and moves every branch and tag along, so the git history alone lets anyone take over | user | |
-| 🚀 **[re0-release](./skills/depth/re0-release/SKILL.md)** | Runs the release checklist, then tags and publishes once you confirm | user | |
+| 🚀 **[re0-release](./skills/depth/re0-release/SKILL.md)** | Prepares and lands an approved release; you sign and push its tag to trigger publishing | user | |
 | 🤝 **[re0-merge](./skills/depth/re0-merge/SKILL.md)** | Reviews and lands someone else's contribution, keeps their credit, and explains any change made to it | user | |
 | 🧨 **[re0-squash](./skills/depth/re0-squash/SKILL.md)** | Republishes a GitHub repository as one signed commit with the same files, leaving no old commit reachable | user | |
 
@@ -92,7 +95,7 @@ Pick **one route per agent**; installing two loads every skill twice.
 |---|---|---|---|
 | 🧲 **[ssotize](./skills/breadth/ssotize/SKILL.md)** | Finds a fact copied in many places, gives it one home once you approve, and points the rest there | model | |
 | 🔗 **[ssotize-local](./skills/breadth/ssotize-local/SKILL.md)** | Merges duplicate files or folders into one real copy the others link to, with a tested way back | model | |
-| 📖 **[re0-readme](./skills/breadth/re0-readme/SKILL.md)** | Sorts a README and its AGENTS.md so each line sits in the file whose reader needs it | model | |
+| 📖 **[re0-readme](./skills/breadth/re0-readme/SKILL.md)** | Checks what users and agents first read about a repository and keeps its docs and published metadata in agreement | model | |
 | 📥 **[re0-import](./skills/breadth/re0-import/SKILL.md)** | Files handed-over material into the right page of an existing knowledge base, by that base's own rules, and reports what has no home | user | |
 | 🏷️ **[labelchk](./skills/breadth/labelchk/SKILL.md)** | Suggests which labels, tags or keywords fit an issue, a project or a post, in the words that place already uses, and applies none | model | ✔ |
 | 🆙 **[re0-upgrade](./skills/breadth/re0-upgrade/SKILL.md)** | Brings your install up to the full current catalog in one confirmed step: removes skill names a rename or retirement left behind and adds the ones you never installed | user | |
@@ -130,14 +133,14 @@ Point an agent at a goal and it **adds**: more files, more options, more "helpfu
 > [!WARNING]
 > Repeat that across a project and you get the familiar AI-generated toolkit: near-duplicate skills, dead settings, a markdown that says the same thing three times. Plausible, busy, and quietly unmaintainable.
 
-These skills bet the other way: **every one of them removes something**, and [the Index](#the-index) says what.
+Paperthin gives agents a way to cut what doesn't help, check what remains and carry what they learn into the next pass. [The Index](#the-index) says which skill does each job.
 
 > [!TIP]
 > The hard part isn't adding features; it's restraint. A pass that finds nothing to improve changes nothing. **That restraint is the product.**
 
 ## The Proof
 
-**NVIDIA measured it: an agent that drops its long history and works from a short note scores within a few points of the full history.**
+**NVIDIA found that an agent working from a short state note scored within a few points of one that kept its full history.** This is evidence for the technique, not a benchmark of Paperthin against an agent without the skills.
 
 | What NVIDIA measured | Long context | Short note |
 |---|---|---|
@@ -165,8 +168,10 @@ These skills bet the other way: **every one of them removes something**, and [th
 
 - **Built on** [mattpocock/skills](https://github.com/mattpocock/skills) (MIT): its architecture and philosophy.
 - **Not a fork** — these are [LilMGenius](https://github.com/LilMGenius)'s own, non-overlapping workflows.
-- **Vendored verbatim** — a few shared building blocks, kept as-is with per-source attribution in [NOTICE](./NOTICE).
+- **Vendored building blocks** — adapted for Paperthin's install routes and workflow, with per-source attribution in [NOTICE](./NOTICE).
 - **Authoring guide** — conventions and philosophy live in [AGENTS.md](./AGENTS.md).
+
+See [Releases](https://github.com/LilMGenius/paperthin/releases) for the latest published version.
 
 [^musk]: Elon Musk, [reply on X](https://x.com/elonmusk/status/2103537444910248312), 2026-09-25, to @Erdayastronaut on SpaceX removing one grid fin from the V3 booster. He said it about engineering, not about Paperthin.
 
