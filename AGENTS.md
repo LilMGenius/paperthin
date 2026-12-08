@@ -46,7 +46,7 @@ skills/
 └── mesh/      aggregate independent views by their evidence, never by count
 ```
 
-The quadrants and each skill's home are the README's [map](./README.md#the-map) and [index](./README.md#the-index); this file defines only the cut. Within a perspective the listing runs in a logical order (a `depth/` skill's work lifecycle, say), with one pin: `re0` leads `depth/` as the founding skill, so `re0-order` keeps it first rather than sorting it into the cleanup group. Keep drafts and retired skills out of the README and `plugin.json`.
+The quadrants and each skill's home are the README's [map](./README.md#the-map) and [index](./README.md#the-index); this file defines only the cut. Within a perspective the listing runs in a logical order (a `depth/` skill's work lifecycle, say), with one pin: `re0` leads `depth/` as the founding skill, so `re0-order` keeps it first rather than sorting it into the cleanup group. Keep drafts and retired skills out of the [catalog surfaces](#philosophy).
 
 **File by trigger scope, not by what a skill invokes.** A skill lives where the work it triggers or emits ranges, even when it orchestrates skills from other folders: `sip` gates one finished deliverable, so it is `depth/`, though its check may run cross-file `ssotize`.
 
