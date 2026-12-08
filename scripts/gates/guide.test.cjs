@@ -26,7 +26,7 @@ const testDirs = (rel) => {
 
 test("demock's scan and re0-readme's audit carry one TEST_DIRS list, and the guide maps both copies", () => {
   assert.deepEqual(testDirs('skills/breadth/re0-readme/scripts/audit.mjs'), testDirs('skills/depth/demock/scripts/scan.mjs'));
-  const entry = read('AGENTS.md').split('\n').find((line) => line.startsWith('- **test paths**'));
+  const entry = read('docs/skill-conventions.md').split('\n').find((line) => line.startsWith('- **test paths**'));
   assert.ok(entry, 'the Conventions map has a test paths entry');
   assert.match(entry, /`demock`/);
   assert.match(entry, /`re0-readme`/);

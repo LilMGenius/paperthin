@@ -15,6 +15,12 @@ test('an em-dash in a skill fails, and one outside the scope or escaped passes',
   assert.deepEqual(run(t, { 'NOTES.md': 'one \u2014 two\n', 'scripts/x.cjs': 'const re = /\\u2014/;\n' }), []);
 });
 
+test('a guide reference page follows the guide rules for dashes and examples', (t) => {
+  const red = run(t, { 'docs/guide.md': `one ${String.fromCharCode(0x2014)} two\nFixed by @octocat.\n` }).join();
+  assert.match(red, /docs\/guide\.md:1: em-dash/);
+  assert.match(red, /docs\/guide\.md:2: @octocat is a real handle/);
+});
+
 test('a README, translation or brand line fails on an in-sentence dash and keeps a label-slot one', (t) => {
   const add = (rel, line) => edit(rel, (text) => text + line + '\n');
   assert.match(run(t, add('README.md', 'It **adds** \u2014 more files.')).join(), /README\.md:\d+: in-sentence U\+2014 at column \d+/);

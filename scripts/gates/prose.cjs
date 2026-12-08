@@ -6,7 +6,8 @@ const { indexRows, retiredNames, UPGRADE } = require('./catalog.cjs');
 // dedash owns the one classifier of em and en dashes by slot; the gate loads it rather than keeping a second copy.
 const { findText, isProse } = require(path.join(__dirname, '..', '..', 'skills', 'depth', 'dedash', 'scripts', 'find.mjs'));
 
-const EM_DASH_SCOPE = ['skills', '.agents', 'AGENTS.md', 'scripts', '.github'];
+const GUIDE_SCOPE = ['AGENTS.md', '.agents', 'docs'];
+const EM_DASH_SCOPE = ['skills', ...GUIDE_SCOPE, 'scripts', '.github'];
 // Where a dash may stand as a label separator: only one inside a sentence fails.
 const SENTENCE_DASH_SCOPE = ['README.md', 'assets', 'package.json', '.claude-plugin'];
 const INSTALL_BLOCK = '.agents/install-block.md';
@@ -21,7 +22,7 @@ const INSTANCES = [
 
 // A skill ships every Markdown file in its folder (its SKILL.md and the references it reads at runtime), so each is as durable as this guide and .agents/.
 function durable(file) {
-  return file === 'AGENTS.md' || file.startsWith('.agents/') || /^skills\/.+\.md$/.test(file);
+  return GUIDE_SCOPE.some((scope) => file === scope || file.startsWith(scope + '/')) || /^skills\/.+\.md$/.test(file);
 }
 
 function check(root) {
