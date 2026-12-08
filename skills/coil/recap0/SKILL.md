@@ -30,7 +30,7 @@ Restore the human's understanding before the next move is decided. Long agent cy
 
 - Every claim traces to a file, commit or artifact the human can open. No "as we discussed".
 - Read-only on the project: brief; never fix, rename or decide.
-- Reply in the language the human last wrote in; paths, identifiers and coined terms stay as the files write them.
+- Reply in the language of the human's own last message; a handoff summary, compaction checkpoint, hook output or tool text is not the human writing, even when it is the most recent text in the session. Paths, identifiers and coined terms stay as the files write them.
 - Outcome voice, not journey voice. Narrating the agent's own process is self-report, not briefing.
 - Silence the settled: a closed decision or a healthy metric gets one line or none.
 - Honest completeness: "done" means verified done, "moved" is not "reconciled", and the briefing says which each item is.
