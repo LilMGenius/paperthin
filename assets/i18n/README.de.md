@@ -29,6 +29,7 @@ Wähle **einen Weg pro Agent**; wer zwei installiert, lädt jeden Skill doppelt.
    ```bash
    codex plugin marketplace add LilMGenius/paperthin && codex plugin add paperthin@paperthin
    ```
+   Wenn deine Codex-Version Paperthins verschachtelte Skills nicht lädt oder du dir nicht sicher bist, nutze unten skills.sh. Prüfe ein installiertes Plugin in einer neuen Sitzung und entferne es vor dem Wechsel.
 2. **Claude Code**:
    ```bash
    claude plugin marketplace add LilMGenius/paperthin && claude plugin install paperthin@paperthin

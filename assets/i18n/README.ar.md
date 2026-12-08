@@ -29,6 +29,7 @@
    ```bash
    codex plugin marketplace add LilMGenius/paperthin && codex plugin add paperthin@paperthin
    ```
+   إذا لم يحمّل إصدار Codex مهارات Paperthin المتداخلة، أو لم تكن متأكدًا، فاستخدم skills.sh أدناه. تحقّق من الإضافة في جلسة جديدة وأزلها قبل التبديل.
 2. **Claude Code**:
    ```bash
    claude plugin marketplace add LilMGenius/paperthin && claude plugin install paperthin@paperthin

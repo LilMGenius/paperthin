@@ -29,6 +29,7 @@ Elige **una sola ruta por agent**; si instalas dos, cada skill se carga dos vece
    ```bash
    codex plugin marketplace add LilMGenius/paperthin && codex plugin add paperthin@paperthin
    ```
+   Si tu versión de Codex no carga las skills de Paperthin desde sus subcarpetas o no sabes si lo hace, usa skills.sh. Si ya instalaste el plugin, compruébalo en una sesión nueva y desinstálalo antes de cambiar de ruta.
 2. **Claude Code**:
    ```bash
    claude plugin marketplace add LilMGenius/paperthin && claude plugin install paperthin@paperthin

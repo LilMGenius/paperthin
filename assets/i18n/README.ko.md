@@ -29,6 +29,7 @@
    ```bash
    codex plugin marketplace add LilMGenius/paperthin && codex plugin add paperthin@paperthin
    ```
+   Codex가 하위 폴더의 Paperthin 스킬을 불러오지 못하거나 지원 여부를 모르면 아래의 skills.sh를 쓰세요. 플러그인을 이미 설치했다면 새 세션에서 스킬이 뜨는지 확인하고, 설치 방식을 바꾸기 전에 플러그인을 제거하세요.
 2. **Claude Code**:
    ```bash
    claude plugin marketplace add LilMGenius/paperthin && claude plugin install paperthin@paperthin
