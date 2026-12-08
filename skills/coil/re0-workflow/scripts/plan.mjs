@@ -358,7 +358,7 @@ export function checkReport(plan, history) {
   const stopped = new Set(['waiting', 'handed-off', 'failed']);
   const started = steps.filter((s) => [...PASSED, 'failed', 'handed-off'].includes(s.outcome));
   // A closing sip still runs when any write in its stretch ran, so a write skipped at run time takes nothing from it.
-  const tasting = (sip) => covered(steps, sip).some((w) => PASSED.includes(w.outcome));
+  const coveredWriteRan = (sip) => covered(steps, sip).some((w) => PASSED.includes(w.outcome));
   for (const s of steps) {
     const where = String(s.id);
     if (!OUTCOMES.includes(s.outcome)) add('outcome', where, 'outcome must be one of ' + OUTCOMES.join(', '));
@@ -370,7 +370,7 @@ export function checkReport(plan, history) {
     if (PASSED.includes(s.outcome)) {
       for (const p of Array.isArray(s.predecessors) ? s.predecessors : []) if (stopped.has(byId.get(p)?.outcome)) add('order', where, 'ran after ' + p + ', where the run had stopped');
       // A dependent of a skip is skipped too, a rule of this skill's plans: a foreign plan's "after" need not mean "needs the output of".
-      if (!(s.added === 'sip' && tasting(s))) for (const p of Array.isArray(s.predecessors) ? s.predecessors : []) if (byId.get(p)?.outcome === 'skipped' && byId.get(p).added === undefined) problems.push({ rule: 'order', where, message: 'ran though its predecessor ' + p + ' was skipped; a dependent of a skip is skipped too', ...(foreign ? { note: true } : {}) });
+      if (!(s.added === 'sip' && coveredWriteRan(s))) for (const p of Array.isArray(s.predecessors) ? s.predecessors : []) if (byId.get(p)?.outcome === 'skipped' && byId.get(p).added === undefined) problems.push({ rule: 'order', where, message: 'ran though its predecessor ' + p + ' was skipped; a dependent of a skip is skipped too', ...(foreign ? { note: true } : {}) });
     }
   }
   const stops = steps.filter((s) => s.outcome === 'handed-off' || s.outcome === 'failed');
