@@ -37,7 +37,7 @@ This section owns every rename and retirement, in release order; a future one ap
 Where each retired skill's job went:
 
 - prism split one artifact across independent lenses and reported where they agreed; two skills in the Current catalog now share that job, `macrothink` fanning out independent reads and reporting where they diverge, and `multithink` weighing reads already collected by their evidence.
-- re0-decide turned a decision's material into a checklist whose verdict comes from the decider's answers; that job moved to cic, a skill in the paperthin maintainer's own collection, which is not published, so nothing a user can install replaces it.
+- re0-decide turned a decision's material into a checklist whose verdict comes from the decider's answers; that job moved to moatwheel, a plugin in the paperthin maintainer's own private repository, which is not published, so nothing a user can install replaces it.
 
 ## Current catalog
 
