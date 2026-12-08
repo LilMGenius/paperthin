@@ -75,8 +75,9 @@ function dimensions(b) {
 }
 
 
-// The files whose fields a host shows on the repository page, in the order a field is taken from.
-export const HOST_MANIFESTS = ['package.json', '.claude-plugin/plugin.json', '.claude-plugin/marketplace.json', '.codex-plugin/plugin.json', '.cursor-plugin/plugin.json', '.agents/plugins/marketplace.json'];
+// The manifests the audit reads, in the order a field is taken for the hosted About.
+export const MANIFESTS = Object.freeze(['package.json', '.claude-plugin/plugin.json', '.claude-plugin/marketplace.json', '.codex-plugin/plugin.json', '.cursor-plugin/plugin.json', '.agents/plugins/marketplace.json', 'plugin.json']);
+export const HOST_MANIFESTS = MANIFESTS;
 
 // Where a manifest keeps a description and keywords: its top level, and in a marketplace file also its metadata and each
 // plugin it lists. Each place is named, so a disagreement points at the one to fix. A place takes keywords where its
@@ -531,10 +532,9 @@ function scan(root, file, kind, rules, as = file) {
 
 // The files a host or registry reads before any person opens README: the package manifest, the plugin and marketplace
 // manifests and each skill's agents/openai.yaml. One repository answers to one name in all of them, its addresses point
-// at its own origin, a plugin lists exactly the skill folders it ships, and each description is README's promise
-// sentence. Whether two sentences say the same is a judgment a person can overrule, so a description warns where the
-// others fail.
-export const MANIFESTS = Object.freeze(['package.json', '.claude-plugin/plugin.json', '.claude-plugin/marketplace.json', '.codex-plugin/plugin.json', '.cursor-plugin/plugin.json', '.agents/plugins/marketplace.json']);
+// at its own origin, an explicit skill list matches the folders the plugin ships, and each description is README's
+// promise sentence. Whether two sentences say the same is a judgment a person can overrule, so a description warns
+// where the others fail.
 export const MANIFEST_RULES = Object.freeze([
   { id: 'M1', why: 'a manifest name differs from the repository name' },
   { id: 'M2', why: 'a manifest address names another repository of the same owner' },

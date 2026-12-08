@@ -634,6 +634,19 @@ test('a marketplace file\'s plugins[].skills lists answer to the skill folders',
   assert.deepEqual(m3({ name: 'probe', plugins: [{ name: 'remote', source: { source: 'github', repo: 'o/x' }, skills: ['./elsewhere'] }] }), [], 'a plugin from another repository is not read against this one');
 });
 
+test('the root plugin manifest is audited without requiring an explicit skill list', () => {
+  const manifest = { name: 'Other', description: 'A useful tool.', keywords: ['tool'] };
+  const root = repo({ 'AGENTS.md': '# Agents\n', 'skills/alpha/SKILL.md': 'x', 'skills/alpha/agents/openai.yaml': '$alpha', 'plugin.json': JSON.stringify(manifest) });
+  assert.deepEqual(audit(root, { kind: 'skills' }).manifests.hits.map(h => h.id + ' ' + h.file), ['M1 plugin.json']);
+  const local = lib.readLocalManifests(root);
+  const remote = lib.readManifests('owner/repo', (_, args) => args[1] === 'repos/owner/repo/contents/plugin.json'
+    ? { status: 0, stdout: JSON.stringify({ content: Buffer.from(JSON.stringify(manifest)).toString('base64') }) }
+    : { status: 1, stderr: 'not found' });
+  for (const { manifests } of [local, remote]) {
+    assert.deepEqual(projectHost(manifests, 'skills'), { description: 'A useful tool.', topics: ['agent-skills', 'tool'], homepage: '' });
+  }
+});
+
 test('the Cursor plugin manifest answers to the same name and skill folders', () => {
   const root = repo({ 'AGENTS.md': '# Agents\n', 'alpha/SKILL.md': 'x', 'alpha/agents/openai.yaml': 'default_prompt: "Use $alpha."\n', '.cursor-plugin/plugin.json': JSON.stringify({ name: 'Other', skills: ['./alpha', './gone'] }) });
   assert.deepEqual(audit(root, { kind: 'skills' }).manifests.hits.map((h) => h.id + ' ' + h.file), ['M1 .cursor-plugin/plugin.json', 'M3 .cursor-plugin/plugin.json']);
