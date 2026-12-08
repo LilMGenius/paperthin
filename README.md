@@ -28,7 +28,7 @@ Pick **one route per agent**; installing two loads every skill twice.
    ```bash
    codex plugin marketplace add LilMGenius/paperthin && codex plugin add paperthin@paperthin
    ```
-   Use the skills.sh route below if your Codex version reads the root Agent Plugins manifest or you are unsure which manifest it uses. If you already installed the plugin, check for `paperthin` in a fresh session and remove the plugin before switching routes.
+   Use the plugin only if your Codex build loads Paperthin's nested skills from the plugin. If it does not, or you are unsure, use skills.sh below. Remove any existing Paperthin plugin before switching.
 2. **Claude Code**:
    ```bash
    claude plugin marketplace add LilMGenius/paperthin && claude plugin install paperthin@paperthin

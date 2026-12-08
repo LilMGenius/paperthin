@@ -29,6 +29,7 @@ Choisissez **une seule voie par agent** ; en installer deux charge chaque skill 
    ```bash
    codex plugin marketplace add LilMGenius/paperthin && codex plugin add paperthin@paperthin
    ```
+   Si ta version de Codex ne charge pas les skills de Paperthin depuis leurs sous-dossiers, ou si tu as un doute, utilise skills.sh ci-dessous. Si le plugin est déjà installé, vérifie-le dans une nouvelle session et désinstalle-le avant de changer de méthode.
 2. **Claude Code**:
    ```bash
    claude plugin marketplace add LilMGenius/paperthin && claude plugin install paperthin@paperthin

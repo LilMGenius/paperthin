@@ -29,6 +29,7 @@
    ```bash
    codex plugin marketplace add LilMGenius/paperthin && codex plugin add paperthin@paperthin
    ```
+   お使いの Codex がサブフォルダー内の Paperthin スキルを読み込めない場合や、対応が不明な場合は、下の skills.sh を使ってください。プラグインをすでに入れている場合は、新しいセッションで確認し、切り替える前にアンインストールしてください。
 2. **Claude Code**:
    ```bash
    claude plugin marketplace add LilMGenius/paperthin && claude plugin install paperthin@paperthin

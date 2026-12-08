@@ -29,6 +29,7 @@
    ```bash
    codex plugin marketplace add LilMGenius/paperthin && codex plugin add paperthin@paperthin
    ```
+   Если ваша версия Codex не загружает навыки Paperthin из вложенных папок или вы не уверены в поддержке, выберите skills.sh ниже. Если плагин уже установлен, проверьте его в новом сеансе и удалите перед переходом.
 2. **Claude Code**:
    ```bash
    claude plugin marketplace add LilMGenius/paperthin && claude plugin install paperthin@paperthin

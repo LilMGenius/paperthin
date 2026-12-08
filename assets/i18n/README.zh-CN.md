@@ -29,6 +29,7 @@
    ```bash
    codex plugin marketplace add LilMGenius/paperthin && codex plugin add paperthin@paperthin
    ```
+   如果你的 Codex 版本无法从子目录加载 Paperthin 的技能，或你不确定它是否支持，请使用下方的 skills.sh。若已安装插件，请先在新会话中检查能否加载技能，切换安装方式前卸载插件。
 2. **Claude Code**:
    ```bash
    claude plugin marketplace add LilMGenius/paperthin && claude plugin install paperthin@paperthin

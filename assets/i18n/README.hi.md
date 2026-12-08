@@ -29,6 +29,7 @@
    ```bash
    codex plugin marketplace add LilMGenius/paperthin && codex plugin add paperthin@paperthin
    ```
+   अगर आपका Codex संस्करण Paperthin की स्किल्स उनके सबफ़ोल्डर से लोड नहीं करता, या आपको पता नहीं है, तो नीचे दिया skills.sh विकल्प चुनें। अगर प्लगइन पहले से इंस्टॉल है, तो नए सत्र में उसे जाँचें और विकल्प बदलने से पहले हटाएँ।
 2. **Claude Code**:
    ```bash
    claude plugin marketplace add LilMGenius/paperthin && claude plugin install paperthin@paperthin

@@ -4,13 +4,13 @@ One install story, one wording. `README.md` and every translation under `assets/
 
 ## Managed installs first
 
-Lead with installs that update themselves. Fall back to skills.sh only for agents that have no such install. Call a route managed only if it updates without the user running a command. Put any one-time opt-in beside its install command. Never promise "instant".
+Lead with compatible installs that update themselves. Use skills.sh when a managed route is unavailable or unverified. Call a route managed only if it updates without the user running a command. Put any one-time opt-in beside its install command. Never promise "instant".
 
-Codex and Claude Code install from this repo's own marketplace, `.claude-plugin/marketplace.json` and `plugin.json`. Those routes reinstall only when the `version` in `plugin.json` changes, so every release bumps it.
+Claude Code and compatible Codex builds install from this repository's marketplace. Codex builds that do not load the plugin's nested skill directories use skills.sh instead.
 
 | Agent         | Route                  | Updates itself?                                 |
 | ------------- | ---------------------- | ----------------------------------------------- |
-| Codex         | `@paperthin` marketplace | Yes, at startup, by default                     |
+| Codex         | `@paperthin` marketplace if compatible; skills.sh otherwise | Yes, at startup on the plugin route or via the daily job on skills.sh |
 | Claude Code   | `@paperthin` marketplace | Yes, after a one-time auto-update opt-in        |
 | Everyone else | skills.sh              | Yes, through the daily job its block installs   |
 
@@ -25,6 +25,8 @@ codex plugin marketplace add LilMGenius/paperthin && codex plugin add paperthin@
 ```
 
 Updates itself at startup.
+
+Use the plugin only if your Codex build loads Paperthin's nested skills from the plugin. If it does not, or you are unsure, use skills.sh below. Remove any existing Paperthin plugin before switching.
 
 </canonical-block>
 
@@ -64,17 +66,19 @@ Codex also reads `~/.agents/skills`, where every global skills.sh install lands,
 
 ## Coming from an older install
 
-`/re0-upgrade` moves an install from before the plugin routes, or one that wired a session-start notice. After showing its plan, it moves a skills.sh install onto the Codex or Claude Code plugin without loading anything twice, removes the old wiring, installs the daily job where skills.sh stays, and brings that install to the full catalog. It is user-invoked, so the user types it in a fresh session ([invocation](./invocation.md)).
+`/re0-upgrade` moves an install from before the plugin routes, or one that wired a session-start notice. After showing its plan, it moves a skills.sh install onto a compatible plugin without loading anything twice, removes the old wiring, installs the daily job where skills.sh stays, and brings that install to the full catalog. It is user-invoked, so the user types it in a fresh session ([invocation](./invocation.md)).
 
 ## Handed only this repository
 
 An agent asked to "install https://github.com/LilMGenius/paperthin" or to "set this up" does this, in order:
 
-1. Name the host it is running in: Codex, Claude Code, or another agent.
+1. Name the host it is running in: Codex, Claude Code, or another agent. On Codex, choose skills.sh unless that build is known to load the plugin's nested skills.
 2. Check what is already installed:
    - Old notice wiring: `~/.re0/` exists, or a `session-check.cjs` line sits in `~/.codex/config.toml`, `~/.codex/hooks.json`, `~/.claude/settings.json` or OpenCode's `opencode.json`. Install nothing, tell the user to open a fresh session and run `/re0-upgrade`, which moves every agent onto its route and removes the wiring, and stop.
-   - No wiring, but a paperthin skill under `~/.agents/skills`: a current skills.sh install. On Codex, which already reads that folder, and on skills.sh hosts, leave it and stop. On Claude Code, ask whether to keep Claude Code on it or run `/re0-upgrade` to move it; never add a second copy.
-3. Run that host's commands above in the user's shell. On skills.sh, `node "$HOME/.agents/skills/re0-upgrade/scripts/schedule/schedule.mjs" status` must then report the job registered.
+   - Both routes are already installed on this host: install nothing. Ask the user to choose one route through `/re0-upgrade`.
+   - A paperthin skill under `~/.agents/skills`: on Codex, which already reads that folder, and on skills.sh hosts, leave the install and stop. On Claude Code, ask whether to keep it or run `/re0-upgrade` to move it; never add a second copy.
+   - A paperthin plugin is already installed: in a fresh or reloaded session, check that the host resolves `paperthin` from that plugin. Keep it if it works. If it does not, ask the user to remove it before setting up skills.sh.
+3. Run the chosen route's commands above in the user's shell. On skills.sh, `node "$HOME/.agents/skills/re0-upgrade/scripts/schedule/schedule.mjs" status` must then report the job registered.
 4. Tell the user what is left: on every host, a fresh session (or `/reload-plugins` in Claude Code) to load the skills; on Claude Code, also turning on auto-update in `/plugin` as above, which only they can do. Then they type `/paperthin` and their dream.
 
 ## Release notes
@@ -91,6 +95,8 @@ Pick one route per agent; installing two loads every skill twice. Coming from an
 Codex (updates itself at startup):
 
     codex plugin marketplace add LilMGenius/paperthin && codex plugin add paperthin@paperthin
+
+Use the Codex plugin only if your build loads Paperthin's nested skills from the plugin. Otherwise, or if you are unsure, use skills.sh below. Remove any existing Paperthin plugin before switching.
 
 Claude Code (then, once, in Claude Code, run `/plugin`, open **Marketplaces**, select `paperthin` and choose **Enable auto-update**):
 
