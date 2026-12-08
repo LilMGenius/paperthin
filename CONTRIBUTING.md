@@ -11,7 +11,7 @@ Every issue and pull request is judged against one bar: paperthin is a small sui
 | A question, or "how do I...?" | [Issue](https://github.com/LilMGenius/paperthin/issues/new) |
 | An idea for a new skill, or a skill to donate | [Issue](https://github.com/LilMGenius/paperthin/issues/new) |
 
-Pull requests are open to everyone. Keep one pull request to one idea, and follow the guide in [AGENTS.md](./AGENTS.md): its [layout](./AGENTS.md#layout) and name, the [SKILL.md format](./AGENTS.md#skillmd-format), its [invocation](./AGENTS.md#invocation) lane, and the [shipping checklist](./AGENTS.md#shipping). Tooling is welcome when it automates a rule the suite already applies by hand.
+Pull requests are open to everyone. Keep one pull request to one idea, and follow the guide in [AGENTS.md](./AGENTS.md): its [layout](./AGENTS.md#layout) and name, the [SKILL.md format](./AGENTS.md#skillmd-format), its [invocation](./AGENTS.md#invocation) lane, and the [shipping checklist](./docs/shipping.md#shipping). Tooling is welcome when it automates a rule the suite already applies by hand.
 
 ## Issues written with AI
 
