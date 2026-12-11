@@ -677,6 +677,15 @@ test('the Cursor plugin manifest answers to the same name and skill folders', ()
   assert.deepEqual(audit(root, { kind: 'skills' }).manifests.hits.map((h) => h.id + ' ' + h.file), ['M1 .cursor-plugin/plugin.json', 'M3 .cursor-plugin/plugin.json']);
 });
 
+test('a topic list in a skill\'s agents/openai.yaml fails, since no host reads one there and the About never shows it', () => {
+  const yaml = (extra) => 'interface:\n  display_name: "alpha"\n  default_prompt: "Use $alpha."\n' + extra + 'policy:\n  allow_implicit_invocation: true\n';
+  const m6 = (extra) => lib.auditManifests(repo({ 'skills/alpha/SKILL.md': 'x', 'skills/alpha/agents/openai.yaml': yaml(extra) })).hits.filter((h) => h.id === 'M6').map((h) => h.sev + ' ' + h.file + ' ' + h.text);
+  assert.deepEqual(m6(''), [], 'the schema fields alone carry no topics');
+  assert.deepEqual(m6('  tags: [cli, agents]\n'), ['fail skills/alpha/agents/openai.yaml tags']);
+  assert.deepEqual(m6('keywords:\n  - cli\ntopics: []\n'), ['fail skills/alpha/agents/openai.yaml keywords, topics']);
+  assert.deepEqual(m6('  short_description: "Tags: none, topics: none"\n'), [], 'a word inside a value is not a field');
+});
+
 test('a repository with only CLAUDE.md has it audited as the agent guide and still fails for the missing AGENTS.md', () => {
   const result = audit(repo({ 'README.md': 'A tool.\n', 'CLAUDE.md': '# Guide\n![shot](a.png)\n' }), { kind: 'library' });
   assert.equal(result.agents.file, 'CLAUDE.md');
