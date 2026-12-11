@@ -1,0 +1,22 @@
+name: pr-body
+on:
+  pull_request:
+    # edited reruns the check when only the body changes
+    types: [opened, synchronize, reopened, edited]
+permissions:
+  contents: read
+jobs:
+  pr-body:
+    # The merge argument moatwheel:pr2oss sets binds the repository's own people; an outside contributor's pull request is not held to it.
+    if: contains(fromJSON('["OWNER","MEMBER"]'), github.event.pull_request.author_association)
+    # RUNNER_MODE=self-hosted moves a private repository onto lab runners while hosted minutes are blocked (repokit runner.mjs).
+    runs-on: ${{ vars.RUNNER_MODE == 'self-hosted' && fromJSON('["self-hosted","Linux"]') || 'ubuntu-24.04' }}
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: "The body carries the merge argument (.github/pr-body.mjs is moatwheel pr2oss scripts/prbody.mjs)"
+        env:
+          PR_BODY: ${{ github.event.pull_request.body }}
+        run: |
+          printf '%s' "$PR_BODY" > "$RUNNER_TEMP/pr-body.md"
+          node .github/pr-body.mjs "$RUNNER_TEMP/pr-body.md"

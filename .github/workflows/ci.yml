@@ -3,7 +3,7 @@ name: ci
 on:
   push:
   pull_request:
-    # edited reruns the landing and body checks when only the title or body changes
+    # edited reruns the landing check when only the title changes; pr-body.yml checks the body
     types: [opened, synchronize, reopened, edited]
 
 jobs:
@@ -30,12 +30,6 @@ jobs:
           PR_NUMBER: ${{ github.event.pull_request.number }}
           PR_TITLE: ${{ github.event.pull_request.title }}
         run: node scripts/gates/check-commit-messages.cjs "$BASE..$HEAD" --pr "$PR_NUMBER" --title "$PR_TITLE"
-      # The owner's pull request carries the merge argument docs/shipping.md sets; an outside contributor's is not held to it.
-      - name: Check the owner's pull request body
-        if: github.event_name == 'pull_request' && github.event.pull_request.author_association == 'OWNER'
-        env:
-          PR_BODY: ${{ github.event.pull_request.body }}
-        run: node scripts/gates/pr-body.cjs
       - name: Check commit messages in the push
         if: github.event_name == 'push' && github.event.before != '0000000000000000000000000000000000000000'
         env:
