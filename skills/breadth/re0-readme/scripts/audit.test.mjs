@@ -329,6 +329,31 @@ test('a skills README that never names a shipped skill fails once per skill it l
   assert.match(cliAt(tmpdir(), '--rules').stdout, /^R13 +README\.md +app=off cli=off library=off skills=fail /m);
 });
 
+test('a skills README that lists more skills under one heading than a reader scans warns at that heading', () => {
+  const names = Array.from({ length: 14 }, (_, i) => 'tool-' + String.fromCharCode(97 + i));
+  const skills = Object.fromEntries(names.map((name) => ['skills/' + name + '/SKILL.md', 'x']));
+  const row = (name) => '| [' + name + '](skills/' + name + '/SKILL.md) | does one job |';
+  const flat = ['# Kit', '', '## Skills', '', '| Skill | What it does |', '| --- | --- |', ...names.map(row), ''].join('\n');
+  const split = ['# Kit', '', '## Skills', '', '### Writing', '', '| Skill | What it does |', '| --- | --- |', ...names.slice(0, 7).map(row), '',
+    '### Code', '', '| Skill | What it does |', '| --- | --- |', ...names.slice(7).map(row), ''].join('\n');
+  const crowded = (readme, kind = 'skills') => audit(repo({ ...skills, 'README.md': readme, 'AGENTS.md': '# Agents\n' }), { kind }).readme.hits.filter((hit) => hit.id === 'R14');
+  assert.deepEqual(crowded(flat).map((hit) => hit.sev + ' ' + hit.line), ['warn 3'], 'fourteen skills under one heading');
+  assert.deepEqual(crowded(split), [], 'the same skills split by domain');
+  assert.deepEqual(crowded(flat, 'cli'), [], 'only skill folders are counted, so other kinds are not checked');
+  assert.match(cliAt(tmpdir(), '--rules').stdout, /^R14 +README\.md +app=off cli=off library=off skills=warn /m);
+});
+
+test('a measured comparison the repository records and README never carries is a note in every kind', () => {
+  const reference = 'The reader is ours: it built the tree in 149 ms, about 200 times faster than the outside tool, which took 30 s.\n';
+  const files = { 'skills/reader/SKILL.md': 'x', 'skills/reader/references/why.md': reference, 'AGENTS.md': '# Agents\n' };
+  const buried = (readme, kind = 'skills') => audit(repo({ ...files, 'README.md': readme }), { kind }).readme.hits.filter((hit) => hit.id === 'R15');
+  const hits = buried('# Kit\n\nReads sessions.\n');
+  assert.deepEqual(hits.map((hit) => hit.sev + ' ' + hit.text.split(':')[0]), ['note skills/reader/references/why.md']);
+  assert.deepEqual(buried('# Kit\n\nReads sessions.\n', 'app').map((hit) => hit.sev), ['note']);
+  assert.deepEqual(buried('# Kit\n\n| Request | Outside tool | Kit |\n| --- | --- | --- |\n| Build the tree | 30 s | 149 ms |\n'), [], 'README carries the figure');
+  assert.match(cliAt(tmpdir(), '--rules').stdout, /^R15 +README\.md +app=note cli=note library=note skills=note /m);
+});
+
 test('a Proof picture, the run doc it links and the repeat line that doc holds pass R6 and R2 in every kind', () => {
   const readme = [
     '# Level kit', '', '### Levels you can play the moment they are made', '',

@@ -314,6 +314,16 @@ const LLMS_SEV = AGENTS_SEV;
 // lines per file because longer ones reduce adherence. Both counts are the repository's own share, never the whole load.
 const GUIDE_BYTES = 32768;
 const GUIDE_LINES = 200;
+// A reader takes in one heading's list at a glance up to about a dozen entries: the skills-pack README this limit was drawn
+// from (measured 2026-12-11) split its skills under one heading per domain, the largest holding 12, and a single-domain
+// pack kept its 9 skills under one heading. Past that a list reads as a catalog, so it splits by the job a reader comes with.
+const MAX_LISTED = 12;
+// A comparison sentence: a figure right before a comparative and the thing compared against, or a comparative and the
+// thing compared against before a figure. A threshold (at or above 60%, more than 72) is no comparison, so the figure
+// leads its comparative with at most one word between.
+const FIGURE = '\\d[\\d,.]*\\s*(?:ms|s|sec|seconds?|min(?:utes?)?|h(?:ours?)?|KB|MB|GB|%|x|\u00d7|times)(?!\\w)';
+const COMPARISON = new RegExp('(?:' + FIGURE + '\\s+(?:[a-z]+\\s+)?(?:faster|slower|cheaper|smaller|fewer|less|more|higher|lower)\\b[^.;]{0,30}\\b(?:than|against)\\b)'
+  + '|(?:\\b(?:faster|cheaper|smaller|fewer)\\s+than\\b[^.;]{0,80}' + FIGURE + ')', 'i');
 
 // Severity per kind: "fail" exits 1, "warn" and "note" are reported, "off" is not checked. --strict raises warn and note to fail.
 export function buildRules(localDirs) {
@@ -333,6 +343,8 @@ export function buildRules(localDirs) {
     rule('R11', 'README.md', 'status column: consider icons with words and a one-sentence legend', null, { app: 'note', cli: 'note', library: 'note', skills: 'note' }),
     rule('R12', 'README.md', 'mobile support without a phone screenshot', null, { app: 'fail', cli: 'off', library: 'off', skills: 'off' }),
     rule('R13', 'README.md', 'a shipped skill folder whose name the README never gives', null, { app: 'off', cli: 'off', library: 'off', skills: 'fail' }),
+    rule('R14', 'README.md', 'one heading lists more than ' + MAX_LISTED + ' shipped skills: split them under a heading per domain', null, { app: 'off', cli: 'off', library: 'off', skills: 'warn' }),
+    rule('R15', 'README.md', 'a measured comparison the repository records that README never carries', null, { app: 'note', cli: 'note', library: 'note', skills: 'note' }),
     rule('A1', 'AGENTS.md', 'an image', /!\[[^\]]*\]\([^)]*\.(gif|png|jpe?g|webp|svg)\)|<img\s/i, AGENTS_SEV),
     rule('A2', 'AGENTS.md', 'a badge', /img\.shields\.io|\[!\[/i, AGENTS_SEV),
     rule('A3', 'AGENTS.md', 'a pitch sentence', /\b(imagine|your team will|the best way to|world[- ]class|blazing(ly)? fast|delightful|effortless(ly)?|seamless(ly)?)\b/i, AGENTS_SEV),
@@ -499,6 +511,38 @@ function scan(root, file, kind, rules, as = file) {
       if (!new RegExp('(^|[^a-z0-9-])' + escape(folder.split('/').at(-1)) + '(?![a-z0-9-])', 'i').test(text)) hits.push({ line: 1, id: 'R13', sev: r13.sev[kind], why: r13.why, text: folder });
     }
   }
+  // A skills README past a dozen skills under one heading reads as a catalog; a reader finds a skill by the job it does.
+  const r14 = rules.find((r) => r.id === 'R14');
+  if (file === 'README.md' && r14.sev[kind] !== 'off') {
+    const named = skillFolders(root).map((folder) => folder.split('/').at(-1)).map((name) => [name, new RegExp('(^|[^a-z0-9-])' + escape(name) + '(?![a-z0-9-])', 'i')]);
+    let heading = null;
+    const close = () => {
+      if (heading && heading.names.size > MAX_LISTED) hits.push({ line: heading.n, id: 'R14', sev: r14.sev[kind], why: r14.why, text: heading.raw.trim().slice(0, 80) + ': ' + heading.names.size + ' skills' });
+    };
+    for (const line of lines) {
+      if (line.code) continue;
+      if (/^#{1,6}\s/.test(line.raw)) { close(); heading = { n: line.n, raw: line.raw, names: new Set() }; continue; }
+      if (!heading || !/^\s*(\||[-*+]\s)/.test(line.raw)) continue;
+      for (const [name, re] of named) if (re.test(line.raw)) heading.names.add(name);
+    }
+    close();
+  }
+  // A win the repository already measured against another tool (a skill's reasons, a reference, a bench note) persuades
+  // only where the reader decides, so a comparison sentence whose figures README never repeats is a lead: README carries
+  // the win in its Difference, or the sentence compares nothing a reader weighs.
+  const r15 = rules.find((r) => r.id === 'R15');
+  if (file === 'README.md' && r15.sev[kind] !== 'off') {
+    const numbers = (sentence) => [...sentence.matchAll(new RegExp(FIGURE, 'gi'))].map((m) => m[0].match(/\d[\d,.]*/)[0].replace(/[.,]$/, ''));
+    const carried = (number) => new RegExp('(^|[^\\d.,])' + escape(number) + '(?![\\d])').test(text);
+    for (const doc of measuredDocs(root)) {
+      const { lines: docLines } = parse(readFileSync(join(root, doc), 'utf8'));
+      for (const line of docLines) {
+        if (line.code) continue;
+        const sentence = line.raw.split(/(?<=[.;])\s+/).find((s) => COMPARISON.test(s));
+        if (sentence && !numbers(sentence).some(carried)) hits.push({ line: 1, id: 'R15', sev: r15.sev[kind], why: r15.why, text: doc + ':' + line.n + ' ' + sentence.trim().slice(0, 100) });
+      }
+    }
+  }
   if (file === 'README.md') {
     const tableRow =(raw) => raw.trim().startsWith('|') ? raw.trim().slice(1).replace(/\|$/, '').split(/(?<!\\)\|/).map((cell) => cell.trim()) : null;
     for (let i = 0; i + 2 < lines.length; i++) {
@@ -562,6 +606,22 @@ export function skillFolders(root) {
   };
   for (const name of subdirs(root)) if (existsSync(join(root, name, 'SKILL.md'))) found.push(name);
   if (isDir(join(root, 'skills'))) walk(join(root, 'skills'), 'skills', 1);
+  return found.sort();
+}
+
+// The Markdown files where a repository records what it measured, as repository-relative paths: every one but the root
+// guides, outside dot folders, dependencies, build output, test fixtures and local scratch (*.local.*).
+export function measuredDocs(root) {
+  const found = [];
+  const walk = (dir, rel) => {
+    for (const entry of readdirSync(dir, { withFileTypes: true })) {
+      if (entry.name.startsWith('.') || ['node_modules', 'dist', 'build'].includes(entry.name)) continue;
+      const path = rel ? rel + '/' + entry.name : entry.name;
+      if (entry.isDirectory()) { if (!TEST_DIRS.has(entry.name)) walk(join(dir, entry.name), path); continue; }
+      if (entry.isFile() && /\.md$/i.test(entry.name) && !/\.local\./i.test(entry.name) && !(rel === '' && GUIDES.includes(entry.name))) found.push(path);
+    }
+  };
+  walk(root, '');
   return found.sort();
 }
 
