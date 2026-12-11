@@ -585,6 +585,7 @@ export const MANIFEST_RULES = Object.freeze([
   { id: 'M3', why: 'a plugin skills list and the skill folders disagree' },
   { id: 'M4', why: 'a skill folder whose agents/openai.yaml is missing or never names $<skill>' },
   { id: 'M5', sev: 'warn', why: 'a manifest description is not README\'s promise' },
+  { id: 'M6', why: 'a skill\'s agents/openai.yaml carries keywords, tags or topics, which its schema lacks and the About never shows' },
 ].map((r) => ({ sev: 'fail', ...r })));
 export const normalizeName = (name) => String(name).replace(/^@[^/]+\//, '').toLowerCase().replace(/[^a-z0-9]/g, '');
 
@@ -678,11 +679,16 @@ export function auditManifests(root) {
       }
     }
   }
+  // Codex reads agents/openai.yaml for a skill's interface, dependencies and policy, none of them a topic, so the About's
+  // topics come from the manifests' keywords alone and a topic list written here is a word the keyword set lacks.
   for (const folder of folders) {
     const file = folder + '/agents/openai.yaml';
     const name = folder.split('/').at(-1);
-    if (!existsSync(join(root, file))) hit('M4', file, 'missing');
-    else if (!readFileSync(join(root, file), 'utf8').includes('$' + name)) hit('M4', file, 'never names $' + name);
+    if (!existsSync(join(root, file))) { hit('M4', file, 'missing'); continue; }
+    const yaml = readFileSync(join(root, file), 'utf8');
+    if (!yaml.includes('$' + name)) hit('M4', file, 'never names $' + name);
+    const topicFields = [...new Set([...yaml.matchAll(/^[ \t]*["']?(keywords|tags|topics)["']?[ \t]*:/gim)].map((m) => m[1].toLowerCase()))];
+    if (topicFields.length) hit('M6', file, topicFields.join(', '));
   }
   hits.sort((a, b) => a.file.localeCompare(b.file) || a.id.localeCompare(b.id));
   return { file: 'manifests', missing: false, repository: repo.name, hits };
