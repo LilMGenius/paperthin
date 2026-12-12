@@ -354,6 +354,36 @@ test('a measured comparison the repository records and README never carries is a
   assert.match(cliAt(tmpdir(), '--rules').stdout, /^R15 +README\.md +app=note cli=note library=note skills=note /m);
 });
 
+test('a README in two languages fails each sentence or cell in the other language and each sentence that switches, in every kind', () => {
+  const files = { 'README.md': fixture('ko-mixed'), 'AGENTS.md': '# Agents\n' };
+  const mixed = (kind) => audit(repo(files), { kind }).readme.hits.filter((hit) => hit.id === 'R16' || hit.id === 'R17');
+  for (const kind of ['app', 'cli', 'library', 'skills']) {
+    const hits = mixed(kind);
+    assert.deepEqual(hits.map((hit) => hit.id + ':' + hit.line), ['R17:15', 'R16:20', 'R17:21', 'R17:26', 'R16:28'], kind + ': a heading and sentences with English words, an English cell and an English status line');
+    assert.ok(hits.every((hit) => hit.sev === 'fail'), kind);
+    assert.equal(audit(repo(files), { kind }).ok, false, kind);
+  }
+  assert.match(mixed('skills')[3].text, /^text, spreadsheet, slides \(Latin\) in: /, 'the words of the second language are named');
+  assert.match(cliAt(tmpdir(), '--rules').stdout, /^R16 +README\.md +app=fail cli=fail library=fail skills=fail /m);
+  assert.match(cliAt(tmpdir(), '--rules').stdout, /^R17 +README\.md +app=fail cli=fail library=fail skills=fail /m);
+});
+
+test('a README in one language passes with its names, code, links, quoted words, labels and language switcher', () => {
+  const switched = (readme) => audit(repo({ 'README.md': readme, 'AGENTS.md': '# Agents\n' }), { kind: 'skills' }).readme.hits.filter((hit) => hit.id === 'R16' || hit.id === 'R17').map((hit) => hit.id + ':' + hit.line);
+  assert.deepEqual(switched(fixture('ko')), [], 'a Korean README naming Claude Code, quoting "converted" and showing the English Enable auto-update label');
+  assert.deepEqual(switched(fixture('after')), [], 'an English README');
+  const english = (name) => '# Kit\n\n<sub>Read in: English · [한국어](./assets/i18n/README.ko.md) · [日本語](./assets/i18n/README.ja.md)</sub>\n\nKit answers a request such as ' + name + ' in the words its reader uses.\n';
+  assert.deepEqual(switched(english('"외래어 강제 번역"')), [], 'an English README quoting a Korean name');
+  assert.deepEqual(switched(english('외래어 강제 번역')), ['R17:5'], 'the same name unquoted switches language');
+});
+
+test('each translation is read alone in its own language, and the root README is never measured against one', () => {
+  const root = repo({ 'README.md': fixture('after'), 'assets/i18n/README.ko.md': fixture('ko'), 'AGENTS.md': '# Agents\n' });
+  assert.deepEqual(audit(root, { kind: 'skills' }).readme.hits.filter((hit) => hit.id === 'R16' || hit.id === 'R17'), []);
+  for (const [name, language] of [['after', 'Latin'], ['ko', 'Hangul'], ['ko-mixed', 'Hangul']]) assert.equal(lib.mixedLanguage(fixture(name)).language, language, name);
+  assert.deepEqual(lib.mixedLanguage(fixture('ko')).hits, [], 'the translation alone is one language');
+});
+
 test('a Proof picture, the run doc it links and the repeat line that doc holds pass R6 and R2 in every kind', () => {
   const readme = [
     '# Level kit', '', '### Levels you can play the moment they are made', '',
@@ -379,6 +409,12 @@ test('Proof, Usage and the capture step share one trigger, output a reader sees 
   assert.match(steps[6].split('\n')[0], /sees or hears/, 'step 7 lead');
   assert.doesNotMatch(parts, /a reader can see|its user looks at/);
   assert.match(skillDoc.split('## Verification')[1], /hears/, 'Verification checks a heard output too');
+});
+
+test('step 6 keeps README, the manifest descriptions and the About in one language, and Verification holds README to it', () => {
+  const lead = steps[5].split('\n')[0];
+  for (const words of [/in that one language/, /never switching language within a sentence/, /the browser's translation/, /the manifests' descriptions and the hosted About/]) assert.match(lead, words);
+  assert.match(skillDoc.split('## Verification')[1], /wholly in the one language its reader reads/);
 });
 
 test('the worked example shows a Difference from a committed run it links, with where the alternative wins', () => {
@@ -544,6 +580,16 @@ test('the opening is read as it renders: emphasis and line breaks do not count a
   s.readme = '# Tool\n\nA useful tool (**RSI**).<br>Built by two people.\n';
   assert.ok(auditHost(s).findings.some(f => f.id === 'H1'));
 });
+test('a hosted description in another language than README fails the host audit', () => {
+  const english = goodHost(); english.readme = fixture('ko');
+  const result = auditHost(english);
+  assert.deepEqual(result.findings.filter((f) => f.id === 'H17').map((f) => f.sev + ' ' + f.text), ['fail Description has Latin words in a Hangul README: A useful tool.']);
+  assert.equal(result.ok, false);
+  const korean = goodHost(); korean.readme = fixture('ko'); korean.description = 'SampleKit은 받은 문서를 바꾼다.';
+  assert.ok(!auditHost(korean).findings.some((f) => f.id === 'H17'), 'a description in README\'s language');
+  assert.ok(!auditHost(goodHost()).findings.some((f) => f.id === 'H17'));
+  assert.match(cliAt(tmpdir(), '--rules').stdout, /^H17  --host    app=fail cli=fail library=fail skills=fail /m);
+});
 test('a trade-off is offered as an option and never fails, even under strict', () => {
   const s = goodHost(); s.customPreview = false;
   const result = auditHost(s, { strict: true });
@@ -650,6 +696,18 @@ test('a manifest description that is not README\'s promise warns in the local au
   assert.match(verify, /every description the manifests carry is step 6's promise\b/i);
   const align = steps.find((s) => /^\d+\. \*\*Align the manifests/.test(s));
   assert.match(align, /the owner's ruled text word for word where there is one, and never the shortfall sentence after it/, 'a ruled opening is projected as it stands and a shortfall stays in README');
+});
+
+test('a manifest description in another language than README fails, the long form included', () => {
+  const m7 = (files) => lib.auditManifests(repo({ 'AGENTS.md': '# Agents\n', ...files })).hits.filter((h) => h.id === 'M7').map((h) => h.sev + ' ' + h.file + ' ' + h.text);
+  const korean = fixture('ko');
+  assert.deepEqual(m7({ 'README.md': korean, 'package.json': JSON.stringify({ description: 'SampleKit은 받은 문서를 바꾼다.', longDescription: 'SampleKit converts the documents you receive.' }) }),
+    ['fail package.json package.json longDescription has Latin words in a Hangul README: SampleKit converts the documents you receive.']);
+  assert.deepEqual(m7({ 'README.md': fixture('after'), '.claude-plugin/marketplace.json': JSON.stringify({ metadata: { description: 'Converts documents.' }, plugins: [{ description: 'SampleKit은 문서를 바꾼다.' }] }) }),
+    ['fail .claude-plugin/marketplace.json .claude-plugin/marketplace.json plugins[0] has Hangul words in a Latin README: SampleKit은 문서를 바꾼다.']);
+  assert.deepEqual(m7({ 'README.md': korean, 'package.json': JSON.stringify({ description: 'SampleKit은 받은 문서를 Claude Code에서 연다.' }) }), [], 'a description in README\'s language naming products');
+  assert.deepEqual(m7({ 'package.json': JSON.stringify({ description: 'Converts documents.' }) }), [], 'with no README there is no language to compare');
+  assert.match(cliAt(tmpdir(), '--rules').stdout, /^M7  manifests app=fail cli=fail library=fail skills=fail /m);
 });
 
 test('a marketplace file\'s plugins[].skills lists answer to the skill folders', () => {

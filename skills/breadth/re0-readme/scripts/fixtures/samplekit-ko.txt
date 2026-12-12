@@ -1,0 +1,30 @@
+# SampleKit
+
+### 받은 문서를 지금 쓰는 도구에서 바로 여는 변환기 모음
+
+SampleKit은 문서를 필요한 형식으로 바꾸고 무엇이 바뀌었는지 보여 줘서, 누가 보낸 파일도 Claude Code나 지금 쓰는 도구에서 연다.
+
+<sub>Read in: [English](../../README.md) · [日本語](./README.ja.md) · 한국어</sub>
+
+## 설치
+
+```bash
+npx -y skills@latest add example/samplekit --global --agent '*' --skill '*' -y
+```
+
+고르기 싫다면 에이전트에게 `https://github.com/example/samplekit`를 건넨다. Claude Code에서는 **Enable auto-update**를 한 번 켠다.
+
+## 쓰는 법
+
+| 스킬 | 하는 일 |
+| --- | --- |
+| [doc-convert](./skills/doc-convert/SKILL.md) | 파일 하나를 다른 형식으로 바꾼다 |
+| [doc-diff](./skills/doc-diff/SKILL.md) | 문서의 두 판 사이에 바뀐 것을 보인다 |
+| [doc-batch](./skills/doc-batch/SKILL.md) | 폴더의 모든 파일을 한 번에 바꾼다 |
+| [doc-watch](./skills/doc-watch/SKILL.md) | 폴더에 들어오는 파일을 그때그때 바꾼다 |
+
+원본은 덮어쓰지 않고 결과를 옆에 쓴다. 먼저 `$doc-batch --dry-run`으로 돌려 무엇을 쓸지 본다. 결과 파일은 원본 이름 뒤에 "converted"를 붙인다.
+
+지원 형식은 [지원 목록](./references/support.md)에 있다. HTML, CSV, ODS 파일과 그림을 다룬다.
+
+상태: 0.4.0, 공개 베타.

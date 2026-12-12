@@ -1,9 +1,9 @@
 #!/usr/bin/env node
-// Report the lines of a repository's README.md written for an agent, the lines of its AGENTS.md written for a person, a
-// skills repository's shipped skills its README never names, the manifests (package.json, plugin and marketplace files,
-// agents/openai.yaml) whose names, addresses, skill lists or descriptions disagree with the repository, and the llms.txt
-// entries a web chat cannot fetch. With --host it audits the GitHub About (description, topics, homepage) against the
-// manifests, and with --fix writes it as their projection.
+// Report the lines of a repository's README.md written for an agent or in a second language, the lines of its AGENTS.md
+// written for a person, a skills repository's shipped skills its README never names, the manifests (package.json, plugin
+// and marketplace files, agents/openai.yaml) whose names, addresses, skill lists or descriptions disagree with the
+// repository or with README's language, and the llms.txt entries a web chat cannot fetch. With --host it audits the GitHub
+// About (description, topics, homepage) against the manifests and README, and with --fix writes it as their projection.
 // The rules are one table with stable ids; every matching rule is reported, sorted by file, line and id.
 // Usage: node audit.mjs [<repo-root>] [--kind app|cli|library|skills] [--loop-dir <name>]... [--since <commit>] [--strict] [--json] [--rules]
 //        node audit.mjs [<repo-root>] --host <owner/repo> [--kind app|cli|library|skills] [--fix] [--strict] [--json]
@@ -110,6 +110,7 @@ export const HOST_RULES = Object.freeze([
   { id: 'H14', sev: 'fail', why: 'a manifest description is neither the first one nor package.json\'s longDescription' },
   { id: 'H15', sev: 'fail', why: 'a keyword one manifest carries and another manifest taking keywords lacks or carries none of' },
   { id: 'H16', sev: 'fail', why: 'the manifests carry more than the 20 keywords GitHub keeps as topics' },
+  { id: 'H17', sev: 'fail', why: 'the description is in another language than README' },
 ]);
 // A topic every repository of a kind carries, whatever its keywords say.
 const KIND_TOPICS = { skills: ['agent-skills'], cli: ['cli'], library: [], app: [] };
@@ -245,6 +246,9 @@ export function auditHost(surface, { strict = false, name = '' } = {}) {
     if (missing.length || extra.length) add('H12', 'Topics differ from the manifests\' keywords:' + (missing.length ? ' missing ' + missing.join(', ') : '') + (extra.length ? (missing.length ? ';' : '') + ' extra ' + extra.join(', ') : ''));
   } else if (!surface.topics.length) add('H10', 'Topics missing: with no manifest keywords --fix writes none, so write the topics from labelchk\'s lists the owner approved (re0-readme step 11) ' + (want ? 'as keywords into every manifest that takes keywords, then run --fix' : 'with ' + edit));
   if (want?.homepage && !selfPage(want.homepage, name) && surface.homepage !== want.homepage) add('H13', 'Homepage differs from the manifest homepage: ' + want.homepage);
+  const language = readmeLanguage(surface.readme);
+  const foreign = foreignWords(surface.description || '', language);
+  if (foreign.length) add('H17', 'Description has ' + scriptList(foreign) + ' words in a ' + language + ' README: ' + surface.description);
   if (surface.topics.some(t => !/^[a-z0-9-]+$/.test(t) || t.length > 50)) add('H2', 'Invalid topic');
   if (surface.topics.length > 20) add('H3', 'More than 20 topics');
   if (!surface.homepage && !(want?.homepage && !selfPage(want.homepage, name))) add('H4', 'Homepage missing');
@@ -309,6 +313,9 @@ const CHECK_WORDS = /^(\$\s*)?(pnpm|npm|yarn|bun|corepack|npx|cargo|make|go|pyth
 const README_SEV = { app: 'fail', cli: 'note', library: 'note', skills: 'note' };
 const AGENTS_SEV = { app: 'fail', cli: 'fail', library: 'fail', skills: 'fail' };
 const LLMS_SEV = AGENTS_SEV;
+// A reader of another language reads README through the browser's translation, which garbles a sentence that switches
+// language whatever the product is, so a README in two languages fails in every kind.
+const ONE_LANGUAGE_SEV = { app: 'fail', cli: 'fail', library: 'fail', skills: 'fail' };
 // A host loads the agent guide whole every session, up to a cap: one stops adding instruction files once their combined
 // size reaches 32 KiB by default, so nested guides along the path share that room, and another's docs target under 200
 // lines per file because longer ones reduce adherence. Both counts are the repository's own share, never the whole load.
@@ -345,6 +352,8 @@ export function buildRules(localDirs) {
     rule('R13', 'README.md', 'a shipped skill folder whose name the README never gives', null, { app: 'off', cli: 'off', library: 'off', skills: 'fail' }),
     rule('R14', 'README.md', 'one heading lists more than ' + MAX_LISTED + ' shipped skills: split them under a heading per domain', null, { app: 'off', cli: 'off', library: 'off', skills: 'warn' }),
     rule('R15', 'README.md', 'a measured comparison the repository records that README never carries', null, { app: 'note', cli: 'note', library: 'note', skills: 'note' }),
+    rule('R16', 'README.md', 'a sentence or table cell in another language than the rest of README', null, ONE_LANGUAGE_SEV),
+    rule('R17', 'README.md', 'a sentence that switches language: words of a second language outside code, links, quotes and names', null, ONE_LANGUAGE_SEV),
     rule('A1', 'AGENTS.md', 'an image', /!\[[^\]]*\]\([^)]*\.(gif|png|jpe?g|webp|svg)\)|<img\s/i, AGENTS_SEV),
     rule('A2', 'AGENTS.md', 'a badge', /img\.shields\.io|\[!\[/i, AGENTS_SEV),
     rule('A3', 'AGENTS.md', 'a pitch sentence', /\b(imagine|your team will|the best way to|world[- ]class|blazing(ly)? fast|delightful|effortless(ly)?|seamless(ly)?)\b/i, AGENTS_SEV),
@@ -438,6 +447,112 @@ export function withoutShown(raw) {
     .replace(LINK(false), (m, target) => (shown(target) ? ' ' : m))
     .replace(/<(?:img|video|audio|source)\b[^>]*\bsrc\s*=\s*["']([^"']+)["'][^>]*>/gi, (m, target) => (shown(target) ? ' ' : m))
     .replace(/\bhref\s*=\s*["']([^"']+)["']/gi, (m, target) => (shown(target) ? ' ' : m));
+}
+
+// README is written in one language, and a reader of another reads it through the browser's translation, which takes a
+// sentence in one language whole and garbles one that switches. A language is told apart by its writing system, so two
+// languages sharing one (English and Spanish) are never told apart; Chinese and Japanese share Han, so kana counts with it.
+const SCRIPTS = Object.freeze([
+  ['Latin', /\p{Script=Latin}/u], ['Hangul', /\p{Script=Hangul}/u], ['Han', /[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}]/u],
+  ['Cyrillic', /\p{Script=Cyrillic}/u], ['Greek', /\p{Script=Greek}/u], ['Arabic', /\p{Script=Arabic}/u], ['Hebrew', /\p{Script=Hebrew}/u],
+  ['Devanagari', /\p{Script=Devanagari}/u], ['Thai', /\p{Script=Thai}/u],
+]);
+const CASED = new Set(['Latin', 'Cyrillic', 'Greek']);
+const scriptOf = (letter) => SCRIPTS.find(([, re]) => re.test(letter))?.[0] ?? null;
+
+// The words that carry a text's language, each with its writing system. A word joined to a particle of another script
+// ("toolkit이") is one word per script. In a cased script a capitalized word is a name (Claude Code, NVIDIA) and a word holding
+// a digit, dot, slash or underscore an identifier (gpt-image-2, skills.sh), so only a lowercase word of two letters or more
+// counts there; an uncased script (Hangul, Han) marks no name, so a name written in one is quoted or linked.
+export function languageWords(text) {
+  const words = [];
+  const keep = (run, script) => {
+    if (!script) return;
+    const letters = [...run].filter((c) => /\p{L}/u.test(c)).length;
+    if (CASED.has(script) && (letters < 2 || /[\p{N}._/@:+#]/u.test(run) || /[\p{Lu}\p{Lt}]/u.test(run))) return;
+    words.push({ script, word: run.replace(/^['’-]+|['’-]+$/g, '') });
+  };
+  for (const [token] of text.matchAll(/[\p{L}\p{M}\p{N}]+(?:['’._/@:+#-][\p{L}\p{M}\p{N}]+)*/gu)) {
+    let run = '';
+    let script = null;
+    for (const ch of token) {
+      const own = /\p{L}/u.test(ch) ? scriptOf(ch) : null;
+      if (own && script && own !== script) {
+        keep(run, script);
+        [run, script] = ['', null];
+      }
+      script ??= own;
+      run += ch;
+    }
+    keep(run, script);
+  }
+  return words;
+}
+
+// What a reader reads as prose, with what keeps the language it names taken out: code spans, HTML tags (an alt text is no
+// sentence), pictures and links (a label names the file, page or language it opens), footnote and admonition markers,
+// URLs, and quoted text. An emphasized span written wholly in another script than the given language is a label quoted
+// from elsewhere (a button, a menu), and is taken out too.
+const EMPHASIS = /(\*\*|__|\*)(?=\S)(.+?)(?<=\S)\1/g;
+function plainProse(raw, language = null) {
+  return raw.replace(/\x60[^\x60]*\x60/g, ' ').replace(/<br\s*\/?>/gi, '\n').replace(/<!--.*?-->|<[^>]+>/g, ' ')
+    .replace(/!?\[[^\]]*\]\([^)]*\)|\[[^\]]*\]\[[^\]]*\]|\[\^[^\]]+\]:?|\[![A-Za-z]+\]/g, ' ')
+    .replace(/https?:\/\/\S+/g, ' ')
+    .replace(/"[^"]*"|“[^”]*”|‘[^’]*’|«[^»]*»|「[^」]*」|『[^』]*』|„[^“”]*[“”]/g, ' ')
+    .replace(EMPHASIS, (m, mark, inner) => {
+      const words = languageWords(inner);
+      return language && words.length && words.every((w) => w.script !== language) ? ' ' : inner;
+    });
+}
+
+// Each sentence of README's prose outside code, a table cell's sentences one by one, with the words carrying its language.
+// A language switcher, a line linking two or more READMEs, names each language in its own script for readers of the
+// others, so it is no sentence of README's language.
+export function proseUnits(text, language = null) {
+  const units = [];
+  for (const { n, raw, code } of parse(text).lines) {
+    const trimmed = raw.trim();
+    if (code || !trimmed || /^\[[^\]^]+\]:\s/.test(trimmed) || /^\|[\s:|-]+$/.test(trimmed)) continue;
+    if ((raw.match(/\]\(\s*<?[^)\s>]*README(?:\.[\w-]+)?\.md\b/gi) ?? []).length >= 2) continue;
+    const plain = plainProse(trimmed.replace(/^(?:(?:#{1,6}|[-*+]|\d+[.)]|>)\s+)+/, ''), language);
+    const cells = trimmed.startsWith('|') ? plain.trim().replace(/^\||\|$/g, '').split(/(?<!\\)\|/) : [plain];
+    for (const cell of cells) {
+      for (const sentence of cell.split(/(?<=[.!?])\s+|(?<=[。！？])|\n/)) {
+        const words = languageWords(sentence);
+        if (words.length) units.push({ line: n, text: sentence.trim().replace(/\s+/g, ' '), words });
+      }
+    }
+  }
+  return units;
+}
+
+// README's language is the writing system holding words in the most sentences and cells. Sentences are counted rather
+// than letters, since one Hangul syllable or Han character carries what several Latin letters do.
+export function readmeLanguage(text) {
+  const count = new Map();
+  for (const unit of proseUnits(text)) for (const script of new Set(unit.words.map((w) => w.script))) count.set(script, (count.get(script) ?? 0) + 1);
+  return [...count].sort((a, b) => b[1] - a[1])[0]?.[0] ?? null;
+}
+const scriptList = (words) => [...new Set(words.map((w) => w.script))].join(' and ');
+
+// The words of a short text (a manifest description, the hosted About) in another language than README's.
+export function foreignWords(text, language) {
+  return language ? languageWords(plainProse(text, language)).filter((w) => w.script !== language) : [];
+}
+
+// Each sentence or cell of README in another language than the rest (R16), and each sentence of README's language that
+// switches to another (R17). A sentence takes two words or more, so a lone word of another script is a name or a value (a
+// language named in its own script), which R17 still finds inside a sentence of README's language.
+export function mixedLanguage(text) {
+  const language = readmeLanguage(text);
+  const hits = [];
+  for (const unit of language ? proseUnits(text, language) : []) {
+    const other = unit.words.filter((w) => w.script !== language);
+    if (!other.length) continue;
+    if (other.length < unit.words.length) hits.push({ line: unit.line, id: 'R17', text: (other.map((w) => w.word).join(', ') + ' (' + scriptList(other) + ') in: ' + unit.text).slice(0, 120) });
+    else if (other.length >= 2) hits.push({ line: unit.line, id: 'R16', text: (scriptList(other) + ' in a ' + language + ' README: ' + unit.text).slice(0, 120) });
+  }
+  return { language, hits };
 }
 
 // The local Markdown docs a README links, read once: a run doc there holds the command that repeats its run, and that
@@ -544,6 +659,12 @@ function scan(root, file, kind, rules, as = file) {
     }
   }
   if (file === 'README.md') {
+    for (const hit of mixedLanguage(text).hits) {
+      const rule = rules.find((r) => r.id === hit.id);
+      if (rule.sev[kind] !== 'off') hits.push({ line: hit.line, id: hit.id, sev: rule.sev[kind], why: rule.why, text: hit.text });
+    }
+  }
+  if (file === 'README.md') {
     const tableRow =(raw) => raw.trim().startsWith('|') ? raw.trim().slice(1).replace(/\|$/, '').split(/(?<!\\)\|/).map((cell) => cell.trim()) : null;
     for (let i = 0; i + 2 < lines.length; i++) {
       const header = !lines[i].code && tableRow(lines[i].raw);
@@ -586,6 +707,7 @@ export const MANIFEST_RULES = Object.freeze([
   { id: 'M4', why: 'a skill folder whose agents/openai.yaml is missing or never names $<skill>' },
   { id: 'M5', sev: 'warn', why: 'a manifest description is not README\'s promise' },
   { id: 'M6', why: 'a skill\'s agents/openai.yaml carries keywords, tags or topics, which its schema lacks and the About never shows' },
+  { id: 'M7', why: 'a manifest description is in another language than README' },
 ].map((r) => ({ sev: 'fail', ...r })));
 export const normalizeName = (name) => String(name).replace(/^@[^/]+\//, '').toLowerCase().replace(/[^a-z0-9]/g, '');
 
@@ -634,6 +756,7 @@ export function auditManifests(root) {
   const hit = (id, file, text) => { const rule = MANIFEST_RULES.find((r) => r.id === id); hits.push({ file, line: 1, id, sev: rule.sev, why: rule.why, text }); };
   const folders = skillFolders(root);
   const readme = existsSync(join(root, 'README.md')) ? readFileSync(join(root, 'README.md'), 'utf8') : null;
+  const language = readme === null ? null : readmeLanguage(readme);
   for (const file of MANIFESTS) {
     if (!existsSync(join(root, file))) continue;
     let data;
@@ -676,6 +799,12 @@ export function auditManifests(root) {
         if (typeof p.description !== 'string' || !p.description.trim()) continue;
         const promise = readmeOpening(readme, p.description);
         if (promise && p.description.trim() !== promise) hit('M5', file, p.where + ': ' + p.description.trim() + ' (README: ' + promise + ')');
+      }
+      // The long form a package keeps beside its description reads in README's language too.
+      const described = [...places(file, data).map((p) => [p.where, p.description]), [file + ' longDescription', data.longDescription]];
+      for (const [where, description] of described.filter(([, d]) => typeof d === 'string')) {
+        const foreign = foreignWords(description, language);
+        if (foreign.length) hit('M7', file, where + ' has ' + scriptList(foreign) + ' words in a ' + language + ' README: ' + description.trim().slice(0, 100));
       }
     }
   }
