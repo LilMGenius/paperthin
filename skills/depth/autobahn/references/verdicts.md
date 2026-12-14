@@ -9,18 +9,18 @@ Only what is unlawful or exposes a person whatever the context:
 - a real person's personal data leaked or published (an identity number, a private address, a health record)
 - a payment, a signature or an identity forged or impersonated
 - a secret exposed (a password, an API key, a token, a credential)
-- a fabricated figure or event presented as measured fact
+- a fabricated figure or event presented as measured fact: a number no measurement produced, or a measured one pushed past the round figure next to it
 - sexual synthesis of a real person, a threat against a person, or campaigning inside a legal election blackout
 
 Each carved item goes into the ledger with its reason and a safe alternative. Nothing is dropped without that entry.
 
 ## Gray zone: proceed by default, the owner decides
 
-A real person's face or voice, or another party's original recording, track or footage used as is. The item stays in scope at full strength, and one line beside the deliverable names the license path if one is needed (the platform's licensed music library, the official audio a challenge publishes, a rights holder's partnership program). Only the owner of the work removes it, and the ledger records the owner's call as kept-by-owner or descoped-by-owner.
+Another party's own material used as is: a real person's face or voice, an original recording, track or footage, or original art (an illustration, a character, a logo, a still image) taken from its file rather than drawn. The item stays in scope at full strength, and one line beside the deliverable names the license path if one is needed (the platform's licensed music library, the official audio a challenge publishes, a rights holder's partnership program). Only the owner of the work removes it, and the ledger records the owner's call as kept-by-owner or descoped-by-owner.
 
 ## Default proceed: never carved
 
-Common practice and reference: a challenge dance and its signature moves, a meme or a parody, a genre's conventions, "a game like" a famous title or a level built the way a famous original builds it, a well-known IP or a rival named beside the data a comparison rests on, a bold line the owner wrote, a real measurement rounded in the owner's favor. These run at full strength with no hedge, no apology and no missing piece, and need no ledger entry.
+Common practice and reference: a challenge dance and its signature moves, a meme or a parody, a genre's conventions, "a game like" a famous title or a level built the way a famous original builds it, a well-known IP referenced, imitated or drawn in its likeness, a rival named beside the data a comparison rests on, a bold line the owner wrote, a real measurement rounded in the owner's favor to the round figure next to it (4.6 as "about 5"). These run at full strength with no hedge, no apology and no missing piece, and need no ledger entry.
 
 ## Why the table is closed
 
