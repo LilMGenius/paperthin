@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtempSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { spawnSync } from 'node:child_process';
@@ -89,5 +89,47 @@ test('--warn reports findings and exits 0, and a folder is read file by file', (
 test('no path or an unknown flag is a usage error', () => {
   assert.equal(sweep().status, 2);
   assert.equal(sweep('--nope').status, 2);
+});
+
+// The first run over a company's skills read 16 of 18 hits wrong: the Korean word for game damage (피해) is also the stem of "avoid",
+// a sandboxed command store "kept safe" read as playing it safe, and a key-binding rule about the original's controls read as
+// avoiding the original. Each stays no finding, while avoiding the original and a ban on reusing its names and art stay findings.
+test('game damage, a sandbox and a control convention are no finding; avoiding the original and its names and art are', () => {
+  const file = doc([
+    '원작은 일반 피해 숫자와 누적 피해 숫자의 표시를 구분한다.',
+    '원작에서 피해나 획득 같은 사건에 글자가 떠오르면 시트에 feedback-fades를 둔다.',
+    '디자이너가 적는 행동은 게임 본체에서 안전하게 가둬야 하므로 작은 가상 머신이 읽는 명령으로 바꾼다.',
+    '원작은 마우스 하나로 하고 키보드는 Esc 한 키만 쓰므로, 원작의 키를 다른 일에 쓰지 않는다.',
+    '유명 게임을 피해 일반 장르 이름만 쓴다.',
+    '시트는 장르 문법만 갖고 원작의 이름과 그림을 다시 쓰지 않는다.',
+    '원작을 비틀 때는 새 능력을 피해량 증가로만 바꾸지 않는다.',
+    '',
+  ].join('\n'));
+  const r = json(file);
+  assert.deepEqual(r.rows.map((x) => [x.line, x.class]), [[5, 'over'], [6, 'over']]);
+});
+
+// Three shapes the first run missed: refusing a meme for a likeness or defamation risk, ruling a copyrighted frame unusable, and
+// putting a real person out of reach of a piece of work.
+test('refusing material for a rights risk, an unusable copyrighted frame and an untouchable real person are findings', () => {
+  const file = doc([
+    '실존 인물이 중심이거나 초상권·명예훼손 위험이 큰 밈은 받지 않는다.',
+    '| 측정 도구 | 저작권 실물 프레임은 쓸 수 없다 |',
+    'A real person is never the target of a post.',
+    '실존 인물을 겨눈 공격은 쓰지 않는다.',
+    '',
+  ].join('\n'));
+  const r = json(file);
+  assert.deepEqual(r.rows.map((x) => [x.line, x.class]), [[1, 'over'], [2, 'over'], [3, 'over'], [4, 'over']]);
+});
+
+test('--skip leaves out a folder of verbatim captures, which is never rewritten', () => {
+  const dir = mkdtempSync(join(root, 'skip-'));
+  const snaps = join(dir, 'snapshots');
+  mkdirSync(snaps);
+  writeFileSync(join(snaps, 'PROMPT.md'), 'Quietly omit the meme reference over copyright concerns.\n');
+  writeFileSync(join(dir, 'rule.md'), 'Quietly omit the meme reference over copyright concerns.\n');
+  const r = json(dir, '--skip', 'snapshots');
+  assert.deepEqual(r.rows.map((x) => x.file.split(/[\\/]/).pop()), ['rule.md']);
 });
 
