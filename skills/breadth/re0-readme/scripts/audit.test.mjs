@@ -261,6 +261,23 @@ test('a heading the guide moved out is a lead wherever another file still names 
   assert.deepEqual(names(), ['skills/rel/SKILL.md:3'], 'a renamed heading leaves the old name reaching nothing');
 });
 
+test('a Hangul heading title is named only as a whole word, never inside a longer Hangul word', () => {
+  const root = repo({
+    'README.md': '# 키트\n\n## 스킬\n\n목록.\n\n## 쓰는 법\n\n설치.\n\n## Usage\n\nRun it.\n',
+    'docs/a.md': 'README.md를 보면 스킬북과 쓰는 법을 함께 본다.\n',
+    'docs/b.md': '[스킬 목록](../README.md#스킬)\n',
+    'docs/c.md': 'README.md의 "스킬" 절을 본다.\n',
+    'docs/d.md': 'README.md의 Usage를 본다.\n',
+  });
+  const git = (...args) => spawnSync('git', ['-C', root, '-c', 'user.name=t', '-c', 'user.email=t@example.com', '-c', 'commit.gpgsign=false', '-c', 'core.hooksPath=', ...args], { encoding: 'utf8' });
+  git('init', '-q');
+  git('add', '-A');
+  assert.equal(git('commit', '-qm', 'old').status, 0);
+  writeFileSync(join(root, 'README.md'), '# 키트\n\n## Skills\n\n목록.\n\n## How to use\n\n설치.\n');
+  const names = audit(root, { kind: 'library', since: 'HEAD' }).dropped.hits.filter((h) => h.id === 'D3').map((h) => h.file + ':' + h.line);
+  assert.deepEqual(names, ['docs/b.md:1', 'docs/c.md:1', 'docs/d.md:1'], 'the common words 스킬 and 쓰는 법 inside longer Korean words name no heading; an anchor, a quoted title and a Latin title before a particle do');
+});
+
 test('an import line and a link outside the repository are named for what they are and fail as no guide', () => {
   const guide = '# Guide\n![shot](a.png)\n';
   const imported = audit(repo({ 'README.md': 'A tool.\n', 'AGENTS.md': '@CLAUDE.md\n', 'CLAUDE.md': guide }), { kind: 'library' });

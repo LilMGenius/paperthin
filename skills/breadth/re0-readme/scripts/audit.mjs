@@ -891,7 +891,15 @@ export function headings(text) {
   }
   return found;
 }
-const word = (text) => new RegExp('(?<![\\w-])' + escape(text) + '(?![\\w-])');
+// What a title runs on into at either edge: a word character, a hyphen, or a letter of the edge letter's own writing system.
+// A Hangul title inside a longer Hangul word (스킬북, 스킬을) is no mention of it, while a Latin title before a Hangul particle
+// (Usage를) still is.
+const runOn = (letter) => {
+  const script = letter && SCRIPTS.find(([, re]) => re.test(letter));
+  return '(?:[\\w-]' + (script ? '|' + script[1].source : '') + ')';
+};
+const ends = (text) => '(?!' + runOn([...text].at(-1)) + ')';
+const word = (text) => new RegExp('(?<!' + runOn([...text][0]) + ')' + escape(text) + ends(text), 'u');
 function repositoryFiles(root) {
   const listed = spawnSync('git', ['-C', root, 'ls-files', '-z', '--cached', '--others', '--exclude-standard'], { encoding: 'utf8', maxBuffer: 64 * 1024 * 1024 });
   if (listed.status !== 0) return [];
@@ -913,7 +921,7 @@ function auditNames(root, oldGuides, read) {
   const hits = [];
   for (const h of gone) {
     const name = basename(h.file);
-    const anchor = new RegExp(escape(name) + '#' + escape(h.slug) + '(?![\\w-])');
+    const anchor = new RegExp(escape(name) + '#' + escape(h.slug) + ends(h.slug), 'u');
     const titled = word(h.title);
     const named = new RegExp('(?<![\\w-])' + escape(name.replace(/\.md$/i, '')) + '(?:\\.md)?(?![\\w-])');
     const landed = homes(h.title).filter((path) => path !== h.file).flatMap((path) => [path, basename(path)]);
