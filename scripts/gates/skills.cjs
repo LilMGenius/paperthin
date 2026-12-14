@@ -8,7 +8,7 @@ const { listFiles, isFile, read, problem } = require('./repo.cjs');
 const PERSPECTIVES = ['breadth', 'coil', 'depth', 'mesh'];
 const SECTIONS = ['Goal', 'Workflow', 'Rules', 'Verification'];
 const DESCRIPTION_MAX = 800;
-// Codex's skill-creator quick_validate.py rules, ported because the script needs PyYAML and reads cp949 on Windows; skills.test.cjs pins the sha256 of the copy they came from. disable-model-invocation is the one key it rejects that Claude Code reads.
+// Codex's skill-creator quick_validate.py rules, ported because the script needs PyYAML; skills.test.cjs pins the sha256 of the copy they came from. disable-model-invocation is the one key it rejects that Claude Code reads.
 const KEYS = ['name', 'description', 'license', 'allowed-tools', 'metadata', 'disable-model-invocation'];
 const NAME_MAX = 64;
 // skill-creator's agents/openai.yaml rules: hosts list a skill by its display name and a 25 to 64 character blurb, and its default prompt names $<skill> so the picker inserts a call that resolves.

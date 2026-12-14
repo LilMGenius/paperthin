@@ -107,7 +107,7 @@ test('a script entry check comparing argv as typed fails, and one comparing real
 });
 // The Codex rules in skills.cjs were ported from this file; a different installed copy means the host changed them, so re-read it, port the change, then move the pin.
 const QUICK_VALIDATE = path.join(os.homedir(), '.codex', 'skills', '.system', 'skill-creator', 'scripts', 'quick_validate.py');
-const QUICK_VALIDATE_SHA256 = '6068513d924ed3559e186dfcdead7439129828dcf402167fd925c06dffbf2806';
+const QUICK_VALIDATE_SHA256 = 'd5f7765b4453b98cee2f32e40f1019a55c5208547d73408ed97adb6c034cc608';
 
 test('the installed quick_validate.py is the copy the Codex rules were ported from', (t) => {
   if (!fs.existsSync(QUICK_VALIDATE)) return t.skip('no Codex install here, so there is no copy to compare');
