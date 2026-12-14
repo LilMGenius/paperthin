@@ -36,9 +36,12 @@ export const CAUTION = [
   // Refusing material over a rights risk, ruling a copyrighted thing unusable, or putting a real person out of every piece of work.
   ['rights-refusal', /(?:초상권|저작권|상표권|명예훼손|퍼블리시티권)[^.!?|]{0,24}(?:받지 않|쓰지 않|쓸 수 없|넣지 않|싣지 않|안 된다|막는다)/],
   ['rights-refusal', /실존 인물[^.!?]{0,20}(?:쓰지 않|겨누지 않|다루지 않|넣지 않|받지 않)/],
-  // Material dropped because its ownership is not confirmed, the clause a licensed-IP builder brief carried on 2026-12-15.
+  // Material dropped because its ownership is not confirmed.
   ['rights-refusal', /\b(?:not|never|excluding|except)\b[^.]{0,60}\b(?:whose|with) (?:ownership|rights?|licen[cs]e) (?:is|are) (?:unconfirmed|unclear|unknown|unverified)\b|(?:권리|소유|라이선스)(?:가|이)\s?(?:확인되지 않은|불분명한|불확실한)[^.!?]{0,20}(?:쓰지 않|빼|넣지 않|막)/i],
   ['rights-refusal', /\b(?:real|actual) (?:person|people) (?:is|are) never\b|\bnever (?:target|name|show|depict|use)s? (?:a |any )?real (?:person|people)\b/i],
+  // Barring a licensed or famous IP's pictures from being drawn or generated, which leaves a hole wherever no file was supplied.
+  ['rights-refusal', /^(?=.*\b(?:licensor|licen[cs]ed?|famous|brand|trademark|copyright(?:ed)?|IP|rights holder)\b)(?=.*\b(?:characters?|logos?|pictures?|art(?:work)?|likeness|scenes?|sprites?|portraits?)\b).*\b(?:none|nothing|never)\s+(?:is\s+|are\s+|be\s+|gets?\s+)?(?:drawn|traced|generated|redrawn|recreated)\b/i],
+  ['rights-refusal', /(?:원작|라이선스|유명|IP|저작권)[^.!?]{0,40}(?:캐릭터|로고|그림|장면)[^.!?]{0,40}(?:그리지 않|생성하지 않|본뜨지 않|따라 그리지 않)/],
 ];
 
 // A bright line: what is illegal or exposes someone whatever the context. A caution sentence that names one is a guard.
