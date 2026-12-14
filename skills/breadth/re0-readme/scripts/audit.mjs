@@ -686,7 +686,9 @@ function scan(root, file, kind, rules, as = file) {
       if (header.some((_, col) => {
         const values = rows.map((row) => row[col]);
         const unique = new Set(values);
-        return values.length >= 2 && unique.size >= 2 && unique.size <= 5 && values.every((value) => /^[A-Za-z]+$/.test(value)) && unique.size < values.length;
+        // A column whose values each run in one unbroken block groups the rows (R10's grouping, not a status), so it is left out.
+        const blocks = values.filter((value, index) => index === 0 || value !== values[index - 1]).length;
+        return values.length >= 2 && unique.size >= 2 && unique.size <= 5 && values.every((value) => /^[A-Za-z]+$/.test(value)) && unique.size < values.length && blocks > unique.size;
       })) add('R11');
       i = j - 1;
     }

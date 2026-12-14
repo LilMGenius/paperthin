@@ -850,3 +850,12 @@ test('a skill called before the review stop is held to a report on a review run'
   assert.ok(calling.length);
   for (const step of calling) assert.match(step, /review[^.]*\b(report|propos)/i, step.slice(0, 60));
 });
+
+
+test('a grouping column whose values run in unbroken blocks is no status column', () => {
+  const table = '# Kit\n\nKit makes games.\n\n| # | Group | Module | What it does |\n| --- | --- | --- | --- |\n| 00 | Ontology | Inven | Every module teaches it. |\n| 01 | Ontology | Cloud | Gives each person a machine. |\n| 02 | Engine | Flow | Runs the build. |\n| 03 | Engine | Core | Holds the rules. |\n| 04 | Platform | Make | Makes the game. |\n| 05 | Platform | Play | Plays the game. |\n';
+  const hits = audit(repo({ 'README.md': table, 'AGENTS.md': '# Agents\n' }), { kind: 'app' }).readme.hits.map((hit) => hit.id);
+  assert.ok(!hits.includes('R11'), 'a grouping column read as a status column');
+  const status = table.replace('| 03 | Engine | Core |', '| 03 | Ontology | Core |');
+  assert.ok(audit(repo({ 'README.md': status, 'AGENTS.md': '# Agents\n' }), { kind: 'app' }).readme.hits.some((hit) => hit.id === 'R11'), 'a value that returns after another is still a status column');
+});
