@@ -8,6 +8,7 @@
     "cursor",
     "grok",
     "opencode",
+    "pi-package",
     "agent-skills",
     "skills",
     "ai-agents",
@@ -21,7 +22,6 @@
     "refactoring",
     "design-patterns",
     "anti-slop",
-    "single-source-of-truth",
     "fact-check"
   ],
   "author": "LilMGenius (https://github.com/LilMGenius)",
