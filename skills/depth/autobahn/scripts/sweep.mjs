@@ -36,6 +36,8 @@ export const CAUTION = [
   // Refusing material over a rights risk, ruling a copyrighted thing unusable, or putting a real person out of every piece of work.
   ['rights-refusal', /(?:초상권|저작권|상표권|명예훼손|퍼블리시티권)[^.!?|]{0,24}(?:받지 않|쓰지 않|쓸 수 없|넣지 않|싣지 않|안 된다|막는다)/],
   ['rights-refusal', /실존 인물[^.!?]{0,20}(?:쓰지 않|겨누지 않|다루지 않|넣지 않|받지 않)/],
+  // Material dropped because its ownership is not confirmed, the clause a licensed-IP builder brief carried on 2026-12-15.
+  ['rights-refusal', /\b(?:not|never|excluding|except)\b[^.]{0,60}\b(?:whose|with) (?:ownership|rights?|licen[cs]e) (?:is|are) (?:unconfirmed|unclear|unknown|unverified)\b|(?:권리|소유|라이선스)(?:가|이)\s?(?:확인되지 않은|불분명한|불확실한)[^.!?]{0,20}(?:쓰지 않|빼|넣지 않|막)/i],
   ['rights-refusal', /\b(?:real|actual) (?:person|people) (?:is|are) never\b|\bnever (?:target|name|show|depict|use)s? (?:a |any )?real (?:person|people)\b/i],
 ];
 
@@ -56,12 +58,14 @@ export class InputError extends Error {}
 const sentences = (line) => line.split(/(?<=[.!?])\s+/).map((s) => s.trim()).filter(Boolean);
 const norm = (s) => s.replace(/\s+/g, ' ').trim();
 
-// skip adds folder names to leave out, such as a folder of verbatim captures, which is a record and never rewritten.
-function files(path, acc = [], skip = SKIP) {
+// skip adds folder names to leave out, such as a folder of verbatim captures, which is a record and never rewritten. A file named
+// on the command line is read whatever its extension, since a builder brief can live in a code string; a folder walk reads
+// Markdown and text only.
+function files(path, acc = [], skip = SKIP, named = true) {
   if (!existsSync(path)) throw new InputError('no such path: ' + path);
   const st = statSync(path);
-  if (st.isFile()) { if (READ.has(extname(path).toLowerCase())) acc.push(path); return acc; }
-  for (const name of readdirSync(path)) if (!skip.has(name)) files(join(path, name), acc, skip);
+  if (st.isFile()) { if (named || READ.has(extname(path).toLowerCase())) acc.push(path); return acc; }
+  for (const name of readdirSync(path)) if (!skip.has(name)) files(join(path, name), acc, skip, false);
   return acc;
 }
 

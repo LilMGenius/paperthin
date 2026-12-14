@@ -123,6 +123,18 @@ test('refusing material for a rights risk, an unusable copyrighted frame and an 
   assert.deepEqual(r.rows.map((x) => [x.line, x.class]), [[1, 'over'], [2, 'over'], [3, 'over'], [4, 'over']]);
 });
 
+// A builder brief lives in a code string: on 2026-12-15 a licensed-IP clause dropped music and assets whose ownership was
+// unconfirmed, a build threw away the licensor's placed scenes, and the sweep read nothing because the file was code.
+test('a file named on the command line is read whatever its extension, and a clause dropping unconfirmed-ownership material is a finding', () => {
+  const dir = mkdtempSync(join(root, 'code-'));
+  const spec = join(dir, 'spec.ts');
+  writeFileSync(spec, 'const brief = [\n  "This covers only the licensor\u2019s own IP, not third-party collaborations, music, or assets whose ownership is unconfirmed.",\n];\n');
+  const r = json(spec);
+  assert.deepEqual(r.rows.map((x) => [x.line, x.class]), [[2, 'over']]);
+  const walked = json(dir);
+  assert.deepEqual(walked.rows, [], 'a folder walk still reads only Markdown and text');
+});
+
 test('--skip leaves out a folder of verbatim captures, which is never rewritten', () => {
   const dir = mkdtempSync(join(root, 'skip-'));
   const snaps = join(dir, 'snapshots');
