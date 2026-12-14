@@ -1,12 +1,12 @@
 <div align="center">
 
-# Paperthin: लो-लेवल agentिक डिजाइन पैटर्न
+# Paperthin: लो-लेवल एजेंटिक डिज़ाइन पैटर्न
 
 <img src="https://raw.githubusercontent.com/LilMGenius/paperthin/main/assets/banner.svg" alt="Paperthin: लो-लेवल एजेंटिक डिज़ाइन पैटर्न" width="820">
 
 रिकर्सिव आत्म-सुधार (**RSI**) के लिए स्किलबुक।<br>**NVIDIA** का ताज़ा प्रमाण, सदाबहार इंजीनियरिंग से खोलकर समझाया गया।<br>**OpenAI** हार्नेस इंजीनियरिंग हैकाथॉन विजेता के उस तरीके से निचोड़ा गया, जिसमें कीबोर्ड छुआ ही नहीं गया।
 
-**किसी भी** agent पर | Codex, Claude Code, OpenCode, Cursor, Grok Build, Grok Bot, Muse, Pi, etc.
+**किसी भी** एजेंट पर | Codex, Claude Code, OpenCode, Cursor, Grok Build, Grok Bot, Muse, Pi आदि
 
 *"Best part is no part."* Elon Musk[^musk]
 
@@ -23,9 +23,9 @@
 <a id="quickstart-30-seconds"></a>
 ## Quickstart (30 सेकंड)
 
-**हर agent के लिए एक ही रास्ता** चुनें; दो लगाने से हर skill दो बार लोड होती है।
+**हर एजेंट के लिए एक ही रास्ता** चुनें; दो लगाने से हर स्किल दो बार लोड होती है।
 
-1. **Codex**: हर session शुरू होने पर खुद अपडेट होता है।
+1. **Codex**: हर सत्र शुरू होने पर खुद अपडेट होता है।
    ```bash
    codex plugin marketplace add LilMGenius/paperthin && codex plugin add paperthin@paperthin
    ```
@@ -35,21 +35,21 @@
    claude plugin marketplace add LilMGenius/paperthin && claude plugin install paperthin@paperthin
    ```
    फिर Claude Code में `/plugin` चलाएं, **Marketplaces** खोलें, `paperthin` चुनें और एक बार **Enable auto-update** चालू करें।
-3. **बाकी हर agent**: एक ही line skills और रोज़ का अपडेट, दोनों लगा देती है।
+3. **बाकी हर एजेंट**: एक ही पंक्ति स्किल्स और रोज़ का अपडेट, दोनों लगा देती है।
    ```bash
    npx skills@latest add LilMGenius/paperthin --global --agent '*' && node "$HOME/.agents/skills/re0-upgrade/scripts/schedule/schedule.mjs" install
    ```
 4. **इस्तेमाल करें**: `/paperthin` लिखें, फिर अपना सपना। बस इतना ही। तरीका समझना है? फ़िक्र न करें, `/re0-tutorial` है।
 5. **फ़ीस सितारों में**: काम आया हो तो बस एक [GitHub star](https://github.com/LilMGenius/paperthin) दे दें। सस्ता है, पता है।
 
-**पहले install किया था?** नए session में एक बार `/re0-upgrade` चलाएं।
+**पहले इंस्टॉल किया था?** नए सत्र में एक बार `/re0-upgrade` चलाएं।
 
-**पक्का नहीं?** अपने agent से कहें [`install https://github.com/LilMGenius/paperthin`](../../.agents/install-block.md#handed-only-this-repository)। वेब chat को [llms.txt](https://raw.githubusercontent.com/LilMGenius/paperthin/main/llms.txt) दें।
+**पक्का नहीं?** अपने एजेंट से कहें [`install https://github.com/LilMGenius/paperthin`](../../.agents/install-block.md#handed-only-this-repository)। वेब चैट को [llms.txt](https://raw.githubusercontent.com/LilMGenius/paperthin/main/llms.txt) दें।
 
 <a id="the-map"></a>
 ## Map
 
-**कितने artifacts, और कितने समय में फैले हुए?**
+**कितने आर्टिफ़ैक्ट, और कितने समय में फैले हुए?**
 
 <div align="center">
 <img src="https://raw.githubusercontent.com/LilMGenius/paperthin/main/assets/map.svg" alt="LilMGenius/paperthin का Paperthin map, दो-by-दो matrix. Horizontal axis cardinality (एक, फिर कई); vertical axis time (अभी, फिर iterations के पार); चार regions. Top-left, depth: एक artifact, अभी; क्या यह एक चीज clean और true है? Top-right, breadth: कई artifacts, अभी; क्या एक truth हर जगह consistent है? Bottom-left, coil: एक project, iterations के पार; क्या हर pass ने अगले को सिखाया? Bottom-right, mesh: कई minds, कई rounds के पार; क्या crowd truth पर converge करता है?" width="820">
@@ -79,7 +79,7 @@
 | 🔀 **[crossthink](../../skills/depth/crossthink/SKILL.md)** | जब सारे विकल्प एक जैसे लगें, तो पांच या ज़्यादा दूर के क्षेत्रों से काम करने वाले उपाय उधार लेता है और सिर्फ़ नए रखता है | model | ✔ |
 | 🧐 **[whychk](../../skills/depth/whychk/SKILL.md)** | अभी लिए फ़ैसले पर तब तक सवाल करता है जब तक आप उसे समझा न सकें, या तर्क की कमी दिखा देता है | user | ✔ |
 | 🛣️ **[autobahn](../../skills/depth/autobahn/SKILL.md)** | जोखिम भरा दिखने वाला काम भी पूरी ताक़त से करता है, सिर्फ़ वही हटाता है जो क़ानून मना करता है, और ज़रूरत से ज़्यादा सावधानी सिखाने वाले दस्तावेज़ों को खोजता है | model | |
-| 🥄 **[sip](../../skills/depth/sip/SKILL.md)** | किसी भी बदलाव के ठीक बाद, काम पूरा कहने से पहले, आपके नतीजे पर paperthin की अपनी जांचें चलाता है | model | |
+| 🥄 **[sip](../../skills/depth/sip/SKILL.md)** | किसी भी बदलाव के ठीक बाद, काम पूरा कहने से पहले, आपके नतीजे पर Paperthin की अपनी जांचें चलाता है | model | |
 | 🚿 **[shower](../../skills/depth/shower/SKILL.md)** | आपका काम ऐसे नए पाठक को देता है जिसे कोई पृष्ठभूमि नहीं पता, और पूछता है कि क्या वह अपने आप समझ आता है | model | ✔ |
 | 🔬 **[factchk](../../skills/depth/factchk/SKILL.md)** | दावों को असली स्रोतों से दोनों तरफ़ से मिलाता है: बेतुका सच हो सकता है, और ज़ाहिर बात गलत | model | |
 | 🧪 **[mandela](../../skills/depth/mandela/SKILL.md)** | जांचता है कि कोई टेस्ट या पैमाना खुद को ही नंबर तो नहीं दे रहा, या बाहर का असली सच नतीजा तय करता है | model | ✔ |
@@ -128,17 +128,17 @@
 <a id="the-problem"></a>
 ## Problem
 
-**ज्यादातर agent skills slop होते हैं।**
+**ज़्यादातर एजेंट स्किल्स कचरा होती हैं।**
 
-Agent को goal दें और वह **add** करता है: और files, और options, और "helpful" boilerplate। Add करना progress जैसा दिखता है, और कुछ भी उसे वापस जाकर delete करने को मजबूर नहीं करता।
+एजेंट को कोई लक्ष्य दें और वह **जोड़ता** है: और फ़ाइलें, और विकल्प, और "मददगार" बॉयलरप्लेट। जोड़ना प्रगति जैसा दिखता है, और कुछ भी उसे वापस जाकर हटाने को मजबूर नहीं करता।
 
 > [!WARNING]
-> यही pattern project में दोहराएं तो परिचित AI-generated toolkit बनता है: लगभग duplicate skills, dead settings, ऐसी markdown फ़ाइल जो वही बात तीन बार कहती है। Plausible, busy, और चुपचाप unmaintainable।
+> यही पैटर्न पूरे प्रोजेक्ट में दोहराएं तो जाना-पहचाना AI से बना टूलकिट तैयार होता है: लगभग एक जैसी स्किल्स, बेकार पड़ी सेटिंग्स, ऐसी Markdown फ़ाइल जो वही बात तीन बार कहती है। देखने में ठीक, व्यस्त, और चुपचाप संभालने लायक नहीं।
 
-ये skills उलटी दिशा में दांव लगाते हैं: **हर एक कुछ न कुछ हटाता है**, और क्या हटाता है, यह [Index](#the-index) में है।
+ये स्किल्स उलटी दिशा में दांव लगाती हैं: **हर एक कुछ न कुछ हटाती है**, और क्या हटाती है, यह [Index](#the-index) में है।
 
 > [!TIP]
-> मुश्किल हिस्सा features add करना नहीं, restraint है। कोई pass अगर improve करने लायक कुछ नहीं पाता, तो कुछ नहीं बदलता। **वही restraint product है।**
+> मुश्किल हिस्सा फ़ीचर जोड़ना नहीं, संयम है। कोई दौर अगर सुधारने लायक कुछ नहीं पाता, तो कुछ नहीं बदलता। **वही संयम उत्पाद है।**
 
 <a id="the-proof"></a>
 ## प्रमाण
@@ -160,7 +160,7 @@ Agent को goal दें और वह **add** करता है: और fi
 
 | पेपर ने क्या पाया | जो स्किल इस पर काम करती हैं |
 |---|---|
-| लंबे काम को लंबे कॉन्टेक्स्ट की ज़रूरत नहीं: बातचीत भर जाए तो नोट लिखें और नई बातचीत में आगे बढ़ें | `re0-work` सिर्फ़ साबित हुए सबक लेकर v0 से फिर शुरू करता है, `re0-git` अगले सेशन के लिए हैंडऑफ़ git इतिहास में छोड़ता है |
+| लंबे काम को लंबे कॉन्टेक्स्ट की ज़रूरत नहीं: बातचीत भर जाए तो नोट लिखें और नई बातचीत में आगे बढ़ें | `re0-work` सिर्फ़ साबित हुए सबक लेकर v0 से फिर शुरू करता है, `re0-git` अगले सेशन के लिए हैंडऑफ़ Git इतिहास में छोड़ता है |
 | अच्छा नोट काम को उसके मूल शब्दों के करीब रखता है | `re0-loop` सेशन के छोटा होने या नए सिरे से शुरू होने पर भी हर खुला अनुरोध सूची में रखता है |
 | अच्छा नोट बताता है कि क्या चल रहा है, क्यों, और आगे क्या है | `re0-memo` पूरे हुए चक्र को अगले चक्र का द्वार बनाता है, `nba` अगला कदम बताता है |
 | अच्छा नोट योजना, पूरा होने की शर्तें और चीज़ें कहाँ हैं, यह रखता है | `re0-plan` डिज़ाइन, वर्कफ़्लो और सबूत की फ़ाइलों से चक्र खोलता है, `re0-workflow` स्किल का क्रम और पूरा होने की शर्त उस रिपोर्ट में रखता है जहाँ से वह आगे बढ़ता है |
@@ -170,9 +170,9 @@ Agent को goal दें और वह **add** करता है: और fi
 <a id="credits"></a>
 ## Credits
 
-- **Built on** [mattpocock/skills](https://github.com/mattpocock/skills) (MIT) - इसकी architecture और philosophy।
-- **Fork नहीं** - ये [LilMGenius](https://github.com/LilMGenius) के अपने, non-overlapping workflows हैं।
-- **Vendored verbatim** - कुछ shared building blocks, per-source attribution के साथ [NOTICE](../../NOTICE) में as-is रखे गए हैं।
-- **Authoring guide** - conventions और philosophy [AGENTS.md](../../AGENTS.md) में हैं।
+- **आधार** - [mattpocock/skills](https://github.com/mattpocock/skills) (MIT) का आर्किटेक्चर और दर्शन।
+- **फ़ोर्क नहीं** - ये [LilMGenius](https://github.com/LilMGenius) के अपने, एक-दूसरे से न टकराने वाले वर्कफ़्लो हैं।
+- **ज्यों-के-त्यों लिए गए हिस्से** - कुछ साझा बिल्डिंग ब्लॉक जैसे थे वैसे ही रखे गए हैं, और हर स्रोत का श्रेय [NOTICE](../../NOTICE) में है।
+- **लेखन गाइड** - परिपाटियाँ और दर्शन [AGENTS.md](../../AGENTS.md) में हैं।
 
 [^musk]: Elon Musk, [X पर जवाब](https://x.com/elonmusk/status/2103537444910248312), 2026-09-25, @Erdayastronaut को, SpaceX के V3 बूस्टर से एक ग्रिड फ़िन हटाने पर; मतलब है "सबसे अच्छा पुर्ज़ा वह है जो है ही नहीं"। यह बात उन्होंने इंजीनियरिंग के बारे में कही थी, Paperthin के बारे में नहीं।

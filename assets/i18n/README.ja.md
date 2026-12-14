@@ -1,12 +1,12 @@
 <div align="center">
 
-# Paperthin: 低レベルの agent 設計パターン
+# Paperthin: 低レベルのエージェント設計パターン
 
 <img src="https://raw.githubusercontent.com/LilMGenius/paperthin/main/assets/banner.svg" alt="Paperthin：ローレベルなエージェント設計パターン" width="820">
 
 再帰的な自己改善（**RSI**）のためのスキルブック。<br>**NVIDIA** の最新の証明を、時代に左右されないエンジニアリングで読み解きます。<br>**OpenAI** ハーネスエンジニアリング・ハッカソン優勝者の、キーに触れない手法から抽出しました。
 
-**どの**agent でも | Codex, Claude Code, OpenCode, Cursor, Grok Build, Grok Bot, Muse, Pi, etc.
+**どの**エージェントでも | Codex, Claude Code, OpenCode, Cursor, Grok Build, Grok Bot, Muse, Pi など
 
 *"Best part is no part."* Elon Musk[^musk]
 
@@ -23,7 +23,7 @@
 <a id="quickstart-30-seconds"></a>
 ## クイックスタート（30秒）
 
-**agent ごとに経路を一つ**だけ選んでください。二つ入れるとすべての skill が二重に読み込まれます。
+**エージェントごとに経路を一つ**だけ選んでください。二つ入れるとすべてのスキルが二重に読み込まれます。
 
 1. **Codex**: セッション開始のたびに自動で更新されます。
    ```bash
@@ -35,7 +35,7 @@
    claude plugin marketplace add LilMGenius/paperthin && claude plugin install paperthin@paperthin
    ```
    その後 Claude Code で `/plugin` を実行して **Marketplaces** を開き、`paperthin` を選んで **Enable auto-update** を一度だけ有効にします。
-3. **その他すべての agent**: 一行で skill と毎日の自動更新をまとめて入れます。
+3. **その他すべてのエージェント**: 一行でスキルと毎日の自動更新をまとめて入れます。
    ```bash
    npx skills@latest add LilMGenius/paperthin --global --agent '*' && node "$HOME/.agents/skills/re0-upgrade/scripts/schedule/schedule.mjs" install
    ```
@@ -44,12 +44,12 @@
 
 **以前に入れていたら？** 新しいセッションで `/re0-upgrade` を一度実行してください。
 
-**迷ったら？** agent に [`install https://github.com/LilMGenius/paperthin`](../../.agents/install-block.md#handed-only-this-repository) と伝えてください。Web のチャットには [llms.txt](https://raw.githubusercontent.com/LilMGenius/paperthin/main/llms.txt) を渡します。
+**迷ったら？** エージェントに [`install https://github.com/LilMGenius/paperthin`](../../.agents/install-block.md#handed-only-this-repository) と伝えてください。Web のチャットには [llms.txt](https://raw.githubusercontent.com/LilMGenius/paperthin/main/llms.txt) を渡します。
 
 <a id="the-map"></a>
 ## マップ
 
-**artifact はいくつあり、どれだけの時間にまたがるのか？**
+**成果物はいくつあり、どれだけの時間にまたがるのか？**
 
 <div align="center">
 <img src="https://raw.githubusercontent.com/LilMGenius/paperthin/main/assets/map.svg" alt="LilMGenius/paperthin の Paperthin マップ。2x2 のmatrix。横軸は個数（一つ、その後に多数）、縦軸は時間（今、その後に iteration をまたぐ）。四つの領域。左上の depth: 一つの artifact、今。これはきれいで真か？右上の breadth: 多数の artifact、今。一つの真実がどこでも一貫しているか？左下の coil: 一つのプロジェクト、 iteration をまたぐ。各パスは次を教えたか？右下の mesh: 多数の思考、複数ラウンド。群れは真実へ収束するか？" width="820">
@@ -79,7 +79,7 @@
 | 🔀 **[crossthink](../../skills/depth/crossthink/SKILL.md)** | どの選択肢も似たり寄ったりに見えるとき、無関係な分野五つ以上から実際に効く仕組みを借り、新しいものだけを残します | モデル | ✔ |
 | 🧐 **[whychk](../../skills/depth/whychk/SKILL.md)** | 下したばかりの決定を、あなたが説明できるまで問い詰め、できなければ論理の穴を指し示します | ユーザー | ✔ |
 | 🛣️ **[autobahn](../../skills/depth/autobahn/SKILL.md)** | 危なそうに見える作業も全力で進め、法が禁じるものだけを切り分け、過剰な慎重さを教えた文書の文を洗い出します | モデル | |
-| 🥄 **[sip](../../skills/depth/sip/SKILL.md)** | 何かを変えた直後、終わったと言う前に、paperthin 自身のチェックを成果物にかけます | モデル | |
+| 🥄 **[sip](../../skills/depth/sip/SKILL.md)** | 何かを変えた直後、終わったと言う前に、Paperthin 自身のチェックを成果物にかけます | モデル | |
 | 🚿 **[shower](../../skills/depth/shower/SKILL.md)** | 経緯を何も知らない新しい読み手に成果物を渡し、それだけで意味が通じるか尋ねます | モデル | ✔ |
 | 🔬 **[factchk](../../skills/depth/factchk/SKILL.md)** | 主張を実際の出典と両方向から照らし合わせます。ばかげた話が本当で、当たり前の話が誤りのこともあるからです | モデル | |
 | 🧪 **[mandela](../../skills/depth/mandela/SKILL.md)** | テストや指標が自分で自分を採点していないか、外にある本当の事実が結果を決めているかを確かめます | モデル | ✔ |
@@ -128,17 +128,17 @@
 <a id="the-problem"></a>
 ## 問題
 
-**ほとんどの agent skill は slop です。**
+**ほとんどのエージェントスキルはスロップです。**
 
-agent に目標を渡すと、agent は**足します**。ファイルを増やし、選択肢を増やし、「役に立つ」ボイラープレートを増やします。足すことは進捗に見え、何も戻って削除させません。
+エージェントに目標を渡すと、エージェントは**足します**。ファイルを増やし、選択肢を増やし、「役に立つ」ボイラープレートを増やします。足すことは進捗に見え、何も戻って削除させません。
 
 > [!WARNING]
-> それをプロジェクト中で繰り返すと、見慣れた AI 生成ツールキットになります。ほぼ重複した skill、死んだ設定、同じことを三回言う markdown ファイル。もっともらしく、忙しそうで、静かに保守不能です。
+> それをプロジェクト中で繰り返すと、見慣れた AI 生成ツールキットになります。ほぼ重複したスキル、死んだ設定、同じことを三回言う Markdown ファイル。もっともらしく、忙しそうで、静かに保守不能です。
 
-これらの skill は逆に賭けます。**どれもが何かを取り除き**、何を取り除くかは[インデックス](#the-index)にあります。
+これらのスキルは逆に賭けます。**どれもが何かを取り除き**、何を取り除くかは[インデックス](#the-index)にあります。
 
 > [!TIP]
-> 難しいのは機能追加ではなく、抑制です。改善点を見つけない pass は何も変えません。**その抑制こそが製品です。**
+> 難しいのは機能追加ではなく、抑制です。改善点を見つけないパスは何も変えません。**その抑制こそが製品です。**
 
 <a id="the-proof"></a>
 ## 証明
@@ -160,7 +160,7 @@ agent に目標を渡すと、agent は**足します**。ファイルを増や�
 
 | 論文がわかったこと | 担うスキル |
 |---|---|
-| 長い作業に長いコンテキストはいらない。会話が埋まったらメモを書き、新しい会話で続ける | `re0-work` は検証済みの教訓だけを持って v0 からやり直し、`re0-git` は次のセッションへの引き継ぎを git の履歴に残します |
+| 長い作業に長いコンテキストはいらない。会話が埋まったらメモを書き、新しい会話で続ける | `re0-work` は検証済みの教訓だけを持って v0 からやり直し、`re0-git` は次のセッションへの引き継ぎを Git の履歴に残します |
 | よいメモはタスクを元の言葉に近いまま残す | `re0-loop` はセッションが圧縮されても新しく始まっても、未完了の依頼をすべてリストに残します |
 | よいメモは、いまの作業、その理由、次の一手を残す | `re0-memo` は終わったサイクルを次のサイクルの関門に変え、`nba` は次の一手を決めます |
 | よいメモは、計画、完了条件、資料の場所を残す | `re0-plan` は設計、手順、証拠ファイルでサイクルを開き、`re0-workflow` はスキルの順番と完了条件を、再開に使う報告に残します |
@@ -170,9 +170,9 @@ agent に目標を渡すと、agent は**足します**。ファイルを増や�
 <a id="credits"></a>
 ## クレジット
 
-- **Built on** [mattpocock/skills](https://github.com/mattpocock/skills) (MIT) の architecture と philosophy。
-- **fork ではありません** - これは [LilMGenius](https://github.com/LilMGenius) 独自の、重ならない workflows です。
-- **Vendored verbatim** - いくつかの shared building blocks はそのまま保持し、 source ごとの attribution は [NOTICE](../../NOTICE) にあります。
-- **Authoring guide** - conventions と philosophy は [AGENTS.md](../../AGENTS.md) にあります。
+- **基盤** - [mattpocock/skills](https://github.com/mattpocock/skills) (MIT) のアーキテクチャと哲学。
+- **フォークではありません** - これは [LilMGenius](https://github.com/LilMGenius) 独自の、重ならないワークフローです。
+- **そのまま取り込んだ部品** - いくつかの共有の構成要素はそのまま保持し、出典ごとの帰属表示は [NOTICE](../../NOTICE) にあります。
+- **執筆ガイド** - 規約と哲学は [AGENTS.md](../../AGENTS.md) にあります。
 
 [^musk]: Elon Musk、[X での返信](https://x.com/elonmusk/status/2103537444910248312)、2026-09-25。SpaceX が V3 ブースターのグリッドフィンを 1 枚なくした件について @Erdayastronaut に返したもので、意味は「最良の部品は、部品がないこと」。エンジニアリングについての言葉で、Paperthin についての言葉ではありません。

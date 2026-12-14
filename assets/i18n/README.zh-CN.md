@@ -1,16 +1,16 @@
 <div align="center">
 
-# Paperthin：低层级的 agent 设计模式
+# Paperthin：低层级的智能体设计模式
 
 <img src="https://raw.githubusercontent.com/LilMGenius/paperthin/main/assets/banner.svg" alt="Paperthin：底层智能体设计模式" width="820">
 
-为递归式自我改进（**RSI**）而写的技能书。<br>用历久弥新的工程方法，拆解 **NVIDIA** 最新的证明。<br>提炼自 **OpenAI** harness 工程黑客松冠军的零触键工作法。
+为递归式自我改进（**RSI**）而写的技能书。<br>用历久弥新的工程方法，拆解 **NVIDIA** 最新的证明。<br>提炼自 **OpenAI** 驾驭工程黑客松冠军的零触键工作法。
 
-适用于**任何**agent | Codex, Claude Code, OpenCode, Cursor, Grok Build, Grok Bot, Muse, Pi, etc.
+适用于**任何**智能体 | Codex, Claude Code, OpenCode, Cursor, Grok Build, Grok Bot, Muse, Pi 等
 
 *"Best part is no part."* Elon Musk[^musk]
 
-**由 [Bran Lee](https://github.com/LilMGenius) 打造**<br>2026: **OpenAI** harness 工程黑客松（Ralphthon Seoul #2，首尔与旧金山同时举办）*第一名*，在大厂与名校博士组成的队伍中，唯一的单人队伍<br>2026: **Claude Code** 官方 meetup 特邀讲者，*两次*<br>2026: **Google DeepMind** AI 黑客松特邀*评委*<br>2014: 韩国信息学奥林匹克（KOI）全国赛*银奖*<br>2009~: *9 岁*开始写代码
+**由 [Bran Lee](https://github.com/LilMGenius) 打造**<br>2026: **OpenAI** 驾驭工程黑客松（Ralphthon Seoul #2，首尔与旧金山同时举办）*第一名*，在大厂与名校博士组成的队伍中，唯一的单人队伍<br>2026: **Claude Code** 官方见面会特邀讲者，*两次*<br>2026: **Google DeepMind** AI 黑客松特邀*评委*<br>2014: 韩国信息学奥林匹克（KOI）全国赛*银奖*<br>2009~: *9 岁*开始写代码
 
 [快速开始](#quickstart-30-seconds) · [地图](#the-map) · [索引](#the-index) · [问题](#the-problem) · [证明](#the-proof) · [致谢](#credits)
 
@@ -23,7 +23,7 @@
 <a id="quickstart-30-seconds"></a>
 ## 快速开始（30 秒）
 
-**每个 agent 只选一种方式**；装两种会让每个 skill 加载两次。
+**每个智能体只选一种方式**；装两种会让每个技能加载两次。
 
 1. **Codex**: 每次会话开始时自动更新。
    ```bash
@@ -35,7 +35,7 @@
    claude plugin marketplace add LilMGenius/paperthin && claude plugin install paperthin@paperthin
    ```
    然后在 Claude Code 里运行 `/plugin`，打开 **Marketplaces**，选择 `paperthin` 并点一次 **Enable auto-update**。
-3. **其他所有 agent**：一行命令同时装好 skill 和每日自动更新。
+3. **其他所有智能体**：一行命令同时装好技能和每日自动更新。
    ```bash
    npx skills@latest add LilMGenius/paperthin --global --agent '*' && node "$HOME/.agents/skills/re0-upgrade/scripts/schedule/schedule.mjs" install
    ```
@@ -44,12 +44,12 @@
 
 **以前装过？** 在新会话里运行一次 `/re0-upgrade`。
 
-**不确定？** 对你的 agent 说 [`install https://github.com/LilMGenius/paperthin`](../../.agents/install-block.md#handed-only-this-repository)。网页聊天就给它 [llms.txt](https://raw.githubusercontent.com/LilMGenius/paperthin/main/llms.txt)。
+**不确定？** 对你的智能体说 [`install https://github.com/LilMGenius/paperthin`](../../.agents/install-block.md#handed-only-this-repository)。网页聊天就给它 [llms.txt](https://raw.githubusercontent.com/LilMGenius/paperthin/main/llms.txt)。
 
 <a id="the-map"></a>
 ## 地图
 
-**有多少 artifact，跨越多长时间？**
+**有多少产物，跨越多长时间？**
 
 <div align="center">
 <img src="https://raw.githubusercontent.com/LilMGenius/paperthin/main/assets/map.svg" alt="LilMGenius/paperthin 的 Paperthin 地图，一个 2x2 矩阵。横轴是数量（一个，然后多个）；纵轴是时间（现在，然后跨 iteration）；四个区域：左上 depth：一个 artifact，现在；这个东西干净且真实吗？右上 breadth：多个 artifact，现在；一个 ground truth 是否处处一致？左下 coil：一个项目，跨 iteration；每一轮是否教会了下一轮？右下 mesh：多个心智，跨多轮；群体是否收敛到 ground truth？" width="820">
@@ -79,7 +79,7 @@
 | 🔀 **[crossthink](../../skills/depth/crossthink/SKILL.md)** | 当所有选项看起来都差不多时，从五个以上毫不相干的领域借来行之有效的办法，只留下新的那些 | 模型 | ✔ |
 | 🧐 **[whychk](../../skills/depth/whychk/SKILL.md)** | 追问你刚做的决定，直到你能讲清楚，否则指出推理中的漏洞 | 用户 | ✔ |
 | 🛣️ **[autobahn](../../skills/depth/autobahn/SKILL.md)** | 看似有风险的工作也全力推进，只拿掉法律禁止的部分，并找出教人过度谨慎的文档语句 | 模型 | |
-| 🥄 **[sip](../../skills/depth/sip/SKILL.md)** | 任何改动之后、宣布完成之前，用 paperthin 自己的检查跑一遍你的成果 | 模型 | |
+| 🥄 **[sip](../../skills/depth/sip/SKILL.md)** | 任何改动之后、宣布完成之前，用 Paperthin 自己的检查跑一遍你的成果 | 模型 | |
 | 🚿 **[shower](../../skills/depth/shower/SKILL.md)** | 把成果交给一位毫无背景的新读者，问它单独拿出来是否讲得通 | 模型 | ✔ |
 | 🔬 **[factchk](../../skills/depth/factchk/SKILL.md)** | 拿真实来源双向核对说法：荒唐的可能是真的，显而易见的也可能是错的 | 模型 | |
 | 🧪 **[mandela](../../skills/depth/mandela/SKILL.md)** | 检查测试或指标是不是在给自己打分，还是真正由外部事实决定结果 | 模型 | ✔ |
@@ -128,14 +128,14 @@
 <a id="the-problem"></a>
 ## 问题
 
-**大多数 agent skill 都是 slop。**
+**大多数智能体技能都是糟粕。**
 
-把目标交给 agent，它会**添加**：更多文件、更多选项、更多“有帮助”的样板。添加看起来像进展，也没有东西会逼它回头删除。
+把目标交给智能体，它会**添加**：更多文件、更多选项、更多“有帮助”的样板。添加看起来像进展，也没有东西会逼它回头删除。
 
 > [!WARNING]
-> 在项目里重复几次，就会得到熟悉的 AI 生成 toolkit：近似重复的 skill、废弃设置、把同一件事说三遍的 markdown 文档。看起来合理、忙碌，却在悄悄变得不可维护。
+> 在项目里重复几次，就会得到熟悉的 AI 生成工具包：近似重复的技能、废弃设置、把同一件事说三遍的 Markdown 文档。看起来合理、忙碌，却在悄悄变得不可维护。
 
-这些 skill 押注相反方向：**每一个都在移除某样东西**，移除什么见[索引](#the-index)。
+这些技能押注相反方向：**每一个都在移除某样东西**，移除什么见[索引](#the-index)。
 
 > [!TIP]
 > 难的不是加功能，而是克制。一次检查如果找不到可改进之处，就什么也不改。**这种克制就是产品。**
@@ -151,16 +151,16 @@
 | Terminal-Bench 2.1，Claude Opus 4.5 | 47.2 | 51.8 |
 | SWE-bench Verified，GPT 5.6 Sol | 84.4 | 82.4 |
 | Terminal-Bench 2.1，GPT 5.6 Sol | 87.6 | 84.3 |
-| 单次运行所需的最大上下文 | 130K 至 200K tokens | 15K 至 37K tokens |
+| 单次运行所需的最大上下文 | 130K 至 200K 词元 | 15K 至 37K 词元 |
 | 开源权重模型在 H100 上的解码吞吐 | 256K 窗口 | 16K 时最高 7 倍 |
 
-<sub>Belcak 等（NVIDIA），[You don't need long context](https://arxiv.org/abs/2611.05306), arXiv 2611.05306, 2026-11-03。前五行出自表 2，对比保留全部历史与拿着状态笔记一次只做一步，后者在中位数任务上最大的单次调用为 7K 至 9K tokens；第六行出自图 4（GLM 5.2 3.6 倍，Kimi K2.6 5.6 倍，Qwen 3 Coder Next 7 倍）。</sub>
+<sub>Belcak 等（NVIDIA），[You don't need long context](https://arxiv.org/abs/2611.05306), arXiv 2611.05306, 2026-11-03。前五行出自表 2，对比保留全部历史与拿着状态笔记一次只做一步，后者在中位数任务上最大的单次调用为 7K 至 9K 词元；第六行出自图 4（GLM 5.2 3.6 倍，Kimi K2.6 5.6 倍，Qwen 3 Coder Next 7 倍）。</sub>
 
 **每项发现在 Paperthin 里由谁接手：**
 
 | 论文发现 | 负责的技能 |
 |---|---|
-| 长任务不需要长上下文：对话写满时记下笔记，换一个新对话接着干 | `re0-work` 只带着验证过的经验从 v0 重来，`re0-git` 把交接内容留在 git 记录里给下一个会话 |
+| 长任务不需要长上下文：对话写满时记下笔记，换一个新对话接着干 | `re0-work` 只带着验证过的经验从 v0 重来，`re0-git` 把交接内容留在 Git 记录里给下一个会话 |
 | 好笔记让任务尽量保持原话 | `re0-loop` 在会话压缩或重开时，把所有未完成的请求都留在清单上 |
 | 好笔记写明正在做什么、为什么、下一步是什么 | `re0-memo` 把结束的周期变成下一个周期的关卡，`nba` 指出下一步 |
 | 好笔记写明计划、完成条件和资料在哪 | `re0-plan` 用设计、流程和证据文件开启周期，`re0-workflow` 把技能顺序和完成条件留在它继续时读取的报告里 |
@@ -170,9 +170,9 @@
 <a id="credits"></a>
 ## 致谢
 
-- **build 于** [mattpocock/skills](https://github.com/mattpocock/skills)（MIT）的架构和哲学之上。
-- **不是 fork** - 这些是 [LilMGenius](https://github.com/LilMGenius) 自己的、互不重叠的 workflow。
-- **按原样 vendored** - 少数共享 building blocks 保持原样，并在 [NOTICE](../../NOTICE) 中按 source 归属。
+- **构建于** [mattpocock/skills](https://github.com/mattpocock/skills)（MIT）的架构和哲学之上。
+- **不是复刻** - 这些是 [LilMGenius](https://github.com/LilMGenius) 自己的、互不重叠的工作流。
+- **按原样引入** - 少数共享构件保持原样，并在 [NOTICE](../../NOTICE) 中按来源归属。
 - **作者指南** - 约定和哲学见 [AGENTS.md](../../AGENTS.md)。
 
 [^musk]: Elon Musk，[X 上的回复](https://x.com/elonmusk/status/2103537444910248312)，2026-09-25，回复 @Erdayastronaut 关于 SpaceX 从 V3 助推器上去掉一片栅格翼的帖子，意思是“最好的零件就是没有零件”。他说的是工程，不是 Paperthin。
