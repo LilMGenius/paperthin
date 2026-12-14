@@ -78,7 +78,7 @@
 | 🧠 **[macrothink](../../skills/depth/macrothink/SKILL.md)** | あなたの前提を外した問いをいくつもの新しい視点に投げ、意見が割れたところから先に見せます | ユーザー | ✔ |
 | 🔀 **[crossthink](../../skills/depth/crossthink/SKILL.md)** | どの選択肢も似たり寄ったりに見えるとき、無関係な分野五つ以上から実際に効く仕組みを借り、新しいものだけを残します | モデル | ✔ |
 | 🧐 **[whychk](../../skills/depth/whychk/SKILL.md)** | 下したばかりの決定を、あなたが説明できるまで問い詰め、できなければ論理の穴を指し示します | ユーザー | ✔ |
-| 🛣️ **[autobahn](../../skills/depth/autobahn/SKILL.md)** | 作業の危ない部分を安全な代わりの案と一緒に先に切り分け、残りを全力で進め、外したものを記録します | モデル | |
+| 🛣️ **[autobahn](../../skills/depth/autobahn/SKILL.md)** | 危なそうに見える作業も全力で進め、法が禁じるものだけを切り分け、過剰な慎重さを教えた文書の文を洗い出します | モデル | |
 | 🥄 **[sip](../../skills/depth/sip/SKILL.md)** | 何かを変えた直後、終わったと言う前に、paperthin 自身のチェックを成果物にかけます | モデル | |
 | 🚿 **[shower](../../skills/depth/shower/SKILL.md)** | 経緯を何も知らない新しい読み手に成果物を渡し、それだけで意味が通じるか尋ねます | モデル | ✔ |
 | 🔬 **[factchk](../../skills/depth/factchk/SKILL.md)** | 主張を実際の出典と両方向から照らし合わせます。ばかげた話が本当で、当たり前の話が誤りのこともあるからです | モデル | |

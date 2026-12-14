@@ -78,7 +78,7 @@
 | 🧠 **[macrothink](../../skills/depth/macrothink/SKILL.md)** | 把去掉你预设的问题交给多个全新视角，先展示他们分歧在哪里 | 用户 | ✔ |
 | 🔀 **[crossthink](../../skills/depth/crossthink/SKILL.md)** | 当所有选项看起来都差不多时，从五个以上毫不相干的领域借来行之有效的办法，只留下新的那些 | 模型 | ✔ |
 | 🧐 **[whychk](../../skills/depth/whychk/SKILL.md)** | 追问你刚做的决定，直到你能讲清楚，否则指出推理中的漏洞 | 用户 | ✔ |
-| 🛣️ **[autobahn](../../skills/depth/autobahn/SKILL.md)** | 先把任务中有风险的部分连同更安全的替代方案拿出来，其余部分全速推进，并记下被拿掉的内容 | 模型 | |
+| 🛣️ **[autobahn](../../skills/depth/autobahn/SKILL.md)** | 看似有风险的工作也全力推进，只拿掉法律禁止的部分，并找出教人过度谨慎的文档语句 | 模型 | |
 | 🥄 **[sip](../../skills/depth/sip/SKILL.md)** | 任何改动之后、宣布完成之前，用 paperthin 自己的检查跑一遍你的成果 | 模型 | |
 | 🚿 **[shower](../../skills/depth/shower/SKILL.md)** | 把成果交给一位毫无背景的新读者，问它单独拿出来是否讲得通 | 模型 | ✔ |
 | 🔬 **[factchk](../../skills/depth/factchk/SKILL.md)** | 拿真实来源双向核对说法：荒唐的可能是真的，显而易见的也可能是错的 | 模型 | |

@@ -78,7 +78,7 @@ Choisissez **une seule voie par agent** ; en installer deux charge chaque skill 
 | 🧠 **[macrothink](../../skills/depth/macrothink/SKILL.md)** | Pose la question, débarrassée de votre cadrage, à plusieurs regards neufs et montre d'abord où ils divergent | utilisateur | ✔ |
 | 🔀 **[crossthink](../../skills/depth/crossthink/SKILL.md)** | Quand toutes les options se ressemblent, emprunte des idées qui marchent à au moins cinq domaines éloignés et ne garde que les nouvelles | modèle | ✔ |
 | 🧐 **[whychk](../../skills/depth/whychk/SKILL.md)** | Interroge une décision que vous venez de prendre jusqu'à ce que vous sachiez l'expliquer, ou montre la faille du raisonnement | utilisateur | ✔ |
-| 🛣️ **[autobahn](../../skills/depth/autobahn/SKILL.md)** | Met d'abord de côté les parties risquées d'une tâche, avec des solutions plus sûres, mène le reste à pleine vitesse et note ce qui a été écarté | modèle | |
+| 🛣️ **[autobahn](../../skills/depth/autobahn/SKILL.md)** | Mène à pleine puissance le travail qui semble risqué, n'écarte que ce que la loi interdit et passe au crible les documents qui ont enseigné l'excès de prudence | modèle | |
 | 🥄 **[sip](../../skills/depth/sip/SKILL.md)** | Juste après un changement, avant de le déclarer fini, passe votre résultat aux vérifications propres à paperthin | modèle | |
 | 🚿 **[shower](../../skills/depth/shower/SKILL.md)** | Confie votre travail à un lecteur neuf, sans aucun contexte, et lui demande s'il se comprend tout seul | modèle | ✔ |
 | 🔬 **[factchk](../../skills/depth/factchk/SKILL.md)** | Confronte les affirmations à de vraies sources dans les deux sens : l'absurde peut être vrai, et l'évident faux | modèle | |

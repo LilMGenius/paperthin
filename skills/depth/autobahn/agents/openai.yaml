@@ -1,4 +1,4 @@
 interface:
   display_name: "autobahn"
-  short_description: "Carve out unsafe scope, run the rest at speed"
-  default_prompt: "Use $autobahn to carve the risky parts out and run the rest."
+  short_description: "Keep risky work at full strength, carve only what law forbids"
+  default_prompt: "Use $autobahn to keep this work at full strength and carve out only what the law forbids."

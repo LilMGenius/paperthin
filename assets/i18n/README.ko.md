@@ -78,7 +78,7 @@
 | 🧠 **[macrothink](../../skills/depth/macrothink/SKILL.md)** | 내 관점을 걷어 낸 질문을 여러 새로운 시각에게 던지고, 의견이 갈리는 지점부터 보여 줍니다 | 사용자 | ✔ |
 | 🔀 **[crossthink](../../skills/depth/crossthink/SKILL.md)** | 선택지가 모두 비슷해 보일 때 서로 무관한 분야 다섯 곳 이상에서 통하는 방법을 빌려 와 새로운 것만 남깁니다 | 모델 | ✔ |
 | 🧐 **[whychk](../../skills/depth/whychk/SKILL.md)** | 방금 내린 결정을 내가 설명할 수 있을 때까지 캐묻고, 안 되면 논리의 빈틈을 짚어 줍니다 | 사용자 | ✔ |
-| 🛣️ **[autobahn](../../skills/depth/autobahn/SKILL.md)** | 작업의 위험한 부분은 더 안전한 대안과 함께 먼저 떼어 두고, 나머지는 전속력으로 진행한 뒤 뺀 것을 기록합니다 | 모델 | |
+| 🛣️ **[autobahn](../../skills/depth/autobahn/SKILL.md)** | 위험해 보이는 일도 전력으로 하고, 법이 막는 것만 떼어 내며, 지나친 조심을 가르친 문서 문장을 찾아냅니다 | 모델 | |
 | 🥄 **[sip](../../skills/depth/sip/SKILL.md)** | 무언가를 바꾼 직후, 끝났다고 하기 전에 paperthin의 검사를 내 결과물에 돌립니다 | 모델 | |
 | 🚿 **[shower](../../skills/depth/shower/SKILL.md)** | 배경을 전혀 모르는 새 독자에게 결과물을 건네고, 그것만으로 이해되는지 묻습니다 | 모델 | ✔ |
 | 🔬 **[factchk](../../skills/depth/factchk/SKILL.md)** | 주장을 실제 출처와 양쪽으로 대조합니다. 황당한 말이 사실일 수도, 당연한 말이 틀릴 수도 있으니까요 | 모델 | |

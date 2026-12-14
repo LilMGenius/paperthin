@@ -78,7 +78,7 @@ Escolha **uma rota por agent**; instalar duas carrega cada skill duas vezes.
 | 🧠 **[macrothink](../../skills/depth/macrothink/SKILL.md)** | Faz a pergunta, sem o seu enquadramento, a vários olhares novos e mostra primeiro onde eles discordam | user | ✔ |
 | 🔀 **[crossthink](../../skills/depth/crossthink/SKILL.md)** | Quando todas as opções parecem iguais, pega ideias que funcionam em cinco ou mais áreas distantes e fica só com as novas | model | ✔ |
 | 🧐 **[whychk](../../skills/depth/whychk/SKILL.md)** | Questiona uma decisão recém-tomada até você conseguir explicá-la, ou mostra o furo no raciocínio | user | ✔ |
-| 🛣️ **[autobahn](../../skills/depth/autobahn/SKILL.md)** | Separa primeiro as partes arriscadas de uma tarefa, com alternativas mais seguras, faz o resto a todo vapor e registra o que ficou de fora | model | |
+| 🛣️ **[autobahn](../../skills/depth/autobahn/SKILL.md)** | Mantém a todo vapor o trabalho que parece arriscado, separa só o que a lei proíbe e varre os documentos que ensinaram cautela demais | model | |
 | 🥄 **[sip](../../skills/depth/sip/SKILL.md)** | Logo depois de qualquer mudança, antes de dar por encerrado, roda as verificações do próprio paperthin sobre o seu resultado | model | |
 | 🚿 **[shower](../../skills/depth/shower/SKILL.md)** | Entrega seu trabalho a um leitor novo, sem contexto nenhum, e pergunta se ele se sustenta sozinho | model | ✔ |
 | 🔬 **[factchk](../../skills/depth/factchk/SKILL.md)** | Confronta afirmações com fontes reais nos dois sentidos: o absurdo pode ser verdade e o óbvio, falso | model | |

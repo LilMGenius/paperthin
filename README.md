@@ -77,7 +77,7 @@ Pick **one route per agent**; installing two loads every skill twice.
 | 🧠 **[macrothink](./skills/depth/macrothink/SKILL.md)** | Asks several fresh minds the question without your framing and shows first where they disagree | user | ✔ |
 | 🔀 **[crossthink](./skills/depth/crossthink/SKILL.md)** | When every option looks alike, borrows working ideas from five or more unrelated fields and keeps only the new ones | model | ✔ |
 | 🧐 **[whychk](./skills/depth/whychk/SKILL.md)** | Questions a decision you just made until you can explain it, or shows where the reasoning has a hole | user | ✔ |
-| 🛣️ **[autobahn](./skills/depth/autobahn/SKILL.md)** | Sets the risky parts of a task aside first with safer alternatives, runs the rest at full speed, and logs what was left out | model | |
+| 🛣️ **[autobahn](./skills/depth/autobahn/SKILL.md)** | Keeps risky-looking work at full strength, carves out only what the law forbids, and sweeps the docs that taught over-caution | model | |
 | 🥄 **[sip](./skills/depth/sip/SKILL.md)** | Right after any change, before you call it done, runs paperthin's own checks on your output | model | |
 | 🚿 **[shower](./skills/depth/shower/SKILL.md)** | Hands your work to a fresh reader with no background and asks whether it makes sense on its own | model | ✔ |
 | 🔬 **[factchk](./skills/depth/factchk/SKILL.md)** | Checks claims against real sources both ways: the absurd may be true, and the obvious may be false | model | |
