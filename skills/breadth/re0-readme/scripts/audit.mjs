@@ -683,12 +683,12 @@ function scan(root, file, kind, rules, as = file) {
         hits.push({ line: lines[i].n, id, sev: rule.sev[kind], why: rule.why, text: lines[i].raw.trim().slice(0, 120) });
       };
       if (rows.some((row, index) => index && row[0] && row[0] === rows[index - 1][0])) add('R10');
-      if (header.some((_, col) => {
+      if (header.some((label, col) => {
         const values = rows.map((row) => row[col]);
         const unique = new Set(values);
-        // A column whose values each run in one unbroken block groups the rows (R10's grouping, not a status), so it is left out.
+        // Infer status from repeated values in separate blocks when the header does not name it.
         const blocks = values.filter((value, index) => index === 0 || value !== values[index - 1]).length;
-        return values.length >= 2 && unique.size >= 2 && unique.size <= 5 && values.every((value) => /^[A-Za-z]+$/.test(value)) && unique.size < values.length && blocks > unique.size;
+        return values.length >= 2 && unique.size >= 2 && unique.size <= 5 && values.every((value) => /^[A-Za-z]+$/.test(value)) && unique.size < values.length && (/^status$/i.test(label) || blocks > unique.size);
       })) add('R11');
       i = j - 1;
     }
