@@ -116,6 +116,22 @@ test('manifests answer to the repository name, its own addresses, and the skill 
   assert.deepEqual(audit(clean, { kind: 'skills' }).manifests.hits, []);
 });
 
+test('a declared plugin namespace leaves package and repository names checked separately', () => {
+  const root = repo({
+    'AGENTS.md': '# Agents\n',
+    '.readme-gate.json': JSON.stringify({ pluginNamespace: 'mw' }),
+    '.claude-plugin/plugin.json': JSON.stringify({ name: 'mw' }),
+    '.codex-plugin/plugin.json': JSON.stringify({ name: 'wrong' }),
+  });
+  writeFileSync(join(root, 'package.json'), JSON.stringify({ name: lib.repositoryName(root).name }));
+  const findings = audit(root, { kind: 'skills' }).manifests.hits;
+  assert.deepEqual(findings.map(({ id, file }) => [id, file]), [['M1', '.codex-plugin/plugin.json']]);
+  writeFileSync(join(root, '.codex-plugin', 'plugin.json'), JSON.stringify({ name: 'mw' }));
+  assert.deepEqual(audit(root, { kind: 'skills' }).manifests.hits, []);
+  writeFileSync(join(root, 'package.json'), JSON.stringify({ name: 'wrong-package' }));
+  assert.deepEqual(audit(root, { kind: 'skills' }).manifests.hits.map(({ id, file }) => [id, file]), [['M1', 'package.json']]);
+});
+
 test('an address naming another repository of the origin owner fails', () => {
   const root = repo({ 'AGENTS.md': '# Agents\n', 'package.json': JSON.stringify({ name: 'kit', repository: 'https://github.com/Me/old-kit', homepage: 'https://github.com/Other/x' }) });
   spawnSync('git', ['init', '-q', root]);
