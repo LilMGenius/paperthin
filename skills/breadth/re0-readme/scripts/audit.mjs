@@ -754,6 +754,11 @@ const strings = (value) => (typeof value === 'string' ? [value] : value && typeo
 
 export function auditManifests(root) {
   const repo = repositoryName(root);
+  const gate = join(root, '.readme-gate.json');
+  const pluginNamespace = existsSync(gate) ? JSON.parse(readFileSync(gate, 'utf8')).pluginNamespace : undefined;
+  if (pluginNamespace !== undefined && (typeof pluginNamespace !== 'string' || !/^[a-z][a-z0-9-]*$/.test(pluginNamespace))) {
+    throw new InputError('.readme-gate.json pluginNamespace must be a lowercase plugin identifier');
+  }
   const hits = [];
   const hit = (id, file, text) => { const rule = MANIFEST_RULES.find((r) => r.id === id); hits.push({ file, line: 1, id, sev: rule.sev, why: rule.why, text }); };
   const folders = skillFolders(root);
@@ -769,7 +774,8 @@ export function auditManifests(root) {
       throw error;
     }
     const names = [data.name, ...(Array.isArray(data.plugins) ? data.plugins.map((p) => p?.name) : [])].filter((n) => typeof n === 'string');
-    for (const name of names) if (normalizeName(name) !== normalizeName(repo.name)) hit('M1', file, name + ' (repository ' + repo.name + ')');
+    const expectedName = (file === 'plugin.json' || file.endsWith('/plugin.json')) && pluginNamespace ? pluginNamespace : repo.name;
+    for (const name of names) if (normalizeName(name) !== normalizeName(expectedName)) hit('M1', file, name + ' (expected ' + expectedName + ')');
     if (repo.owner) {
       for (const text of strings(data)) {
         for (const m of text.matchAll(/github\.com\/([\w.-]+)\/([\w.-]+?)(?:\.git)?(?=[/#?]|$)/gi)) {
