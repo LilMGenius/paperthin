@@ -119,14 +119,14 @@ test('manifests answer to the repository name, its own addresses, and the skill 
 test('a declared plugin namespace leaves package and repository names checked separately', () => {
   const root = repo({
     'AGENTS.md': '# Agents\n',
-    '.readme-gate.json': JSON.stringify({ pluginNamespace: 'mw' }),
-    '.claude-plugin/plugin.json': JSON.stringify({ name: 'mw' }),
-    '.codex-plugin/plugin.json': JSON.stringify({ name: 'wrong' }),
+    '.readme-gate.json': JSON.stringify({ pluginNamespace: 'work-kit' }),
+    '.claude-plugin/plugin.json': JSON.stringify({ name: 'work-kit' }),
+    '.codex-plugin/plugin.json': JSON.stringify({ name: 'workkit' }),
   });
   writeFileSync(join(root, 'package.json'), JSON.stringify({ name: lib.repositoryName(root).name }));
   const findings = audit(root, { kind: 'skills' }).manifests.hits;
   assert.deepEqual(findings.map(({ id, file }) => [id, file]), [['M1', '.codex-plugin/plugin.json']]);
-  writeFileSync(join(root, '.codex-plugin', 'plugin.json'), JSON.stringify({ name: 'mw' }));
+  writeFileSync(join(root, '.codex-plugin', 'plugin.json'), JSON.stringify({ name: 'work-kit' }));
   assert.deepEqual(audit(root, { kind: 'skills' }).manifests.hits, []);
   writeFileSync(join(root, 'package.json'), JSON.stringify({ name: 'wrong-package' }));
   assert.deepEqual(audit(root, { kind: 'skills' }).manifests.hits.map(({ id, file }) => [id, file]), [['M1', 'package.json']]);

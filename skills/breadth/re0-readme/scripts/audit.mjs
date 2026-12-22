@@ -703,7 +703,7 @@ function scan(root, file, kind, rules, as = file) {
 // promise sentence. Whether two sentences say the same is a judgment a person can overrule, so a description warns
 // where the others fail.
 export const MANIFEST_RULES = Object.freeze([
-  { id: 'M1', why: 'a manifest name differs from the repository name' },
+  { id: 'M1', why: 'a manifest name differs from its expected identifier' },
   { id: 'M2', why: 'a manifest address names another repository of the same owner' },
   { id: 'M3', why: 'a plugin skills list and the skill folders disagree' },
   { id: 'M4', why: 'a skill folder whose agents/openai.yaml is missing or never names $<skill>' },
@@ -755,7 +755,15 @@ const strings = (value) => (typeof value === 'string' ? [value] : value && typeo
 export function auditManifests(root) {
   const repo = repositoryName(root);
   const gate = join(root, '.readme-gate.json');
-  const pluginNamespace = existsSync(gate) ? JSON.parse(readFileSync(gate, 'utf8')).pluginNamespace : undefined;
+  let pluginNamespace;
+  if (existsSync(gate)) {
+    try {
+      pluginNamespace = JSON.parse(readFileSync(gate, 'utf8'))?.pluginNamespace;
+    } catch (error) {
+      if (error instanceof SyntaxError) throw new InputError('.readme-gate.json does not parse: ' + error.message);
+      throw error;
+    }
+  }
   if (pluginNamespace !== undefined && (typeof pluginNamespace !== 'string' || !/^[a-z][a-z0-9-]*$/.test(pluginNamespace))) {
     throw new InputError('.readme-gate.json pluginNamespace must be a lowercase plugin identifier');
   }
@@ -774,8 +782,12 @@ export function auditManifests(root) {
       throw error;
     }
     const names = [data.name, ...(Array.isArray(data.plugins) ? data.plugins.map((p) => p?.name) : [])].filter((n) => typeof n === 'string');
-    const expectedName = (file === 'plugin.json' || file.endsWith('/plugin.json')) && pluginNamespace ? pluginNamespace : repo.name;
-    for (const name of names) if (normalizeName(name) !== normalizeName(expectedName)) hit('M1', file, name + ' (expected ' + expectedName + ')');
+    const namespace = posix.basename(file) === 'plugin.json' ? pluginNamespace : undefined;
+    const expectedName = namespace ?? repo.name;
+    for (const name of names) {
+      const matches = namespace === undefined ? normalizeName(name) === normalizeName(expectedName) : name === namespace;
+      if (!matches) hit('M1', file, name + ' (expected ' + expectedName + ')');
+    }
     if (repo.owner) {
       for (const text of strings(data)) {
         for (const m of text.matchAll(/github\.com\/([\w.-]+)\/([\w.-]+?)(?:\.git)?(?=[/#?]|$)/gi)) {
