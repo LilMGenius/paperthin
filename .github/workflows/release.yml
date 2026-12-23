@@ -37,8 +37,8 @@ jobs:
         run: |
           SHA=$(gh api "repos/${GITHUB_REPOSITORY}/git/ref/tags/${GITHUB_REF_NAME}" --jq '.object.sha')
           gh api "repos/${GITHUB_REPOSITORY}/git/tags/${SHA}" --jq '.message' \
-            | sed '/-----BEGIN PGP SIGNATURE-----/,/-----END PGP SIGNATURE-----/d' > "$RUNNER_TEMP/notes-check.md"
-          node skills/depth/re0-release/scripts/notes.mjs "$RUNNER_TEMP/notes-check.md" --version "${GITHUB_REF_NAME#v}"
+            | sed '/-----BEGIN PGP SIGNATURE-----/,/-----END PGP SIGNATURE-----/d' > "$RUNNER_TEMP/notes.md"
+          node skills/depth/re0-release/scripts/notes.mjs "$RUNNER_TEMP/notes.md" --version "${GITHUB_REF_NAME#v}"
 
       # Trusted publishing: npm trades this job's OIDC token for a one-time publish
       # credential, so the repository holds no npm token. Provenance is attached
@@ -56,12 +56,7 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          # Read the annotated tag's message from the API: a CI checkout does not carry the
-          # tag object, so local git falls back to the commit message.
-          SHA=$(gh api "repos/${GITHUB_REPOSITORY}/git/ref/tags/${GITHUB_REF_NAME}" --jq '.object.sha')
-          gh api "repos/${GITHUB_REPOSITORY}/git/tags/${SHA}" --jq '.message' \
-            | sed '/-----BEGIN PGP SIGNATURE-----/,/-----END PGP SIGNATURE-----/d' > "$RUNNER_TEMP/notes.md"
-          # A re-cut deletes the tag this Release points at, so the edit also publishes it if it was left a draft.
+          # Publish the notes the check step read. A re-cut deletes the tag this Release points at, so the edit also publishes it if it was left a draft.
           if gh release view "$GITHUB_REF_NAME" >/dev/null 2>&1; then
             gh release edit "$GITHUB_REF_NAME" --title "Paperthin ${GITHUB_REF_NAME#v}" --notes-file "$RUNNER_TEMP/notes.md" --draft=false
           else
