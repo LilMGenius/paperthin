@@ -1,10 +1,10 @@
 #!/usr/bin/env node
-// Checks a pull request body against the merge argument pr2oss sets (SKILL.md "Write the merge argument",
-// references/bodies.md) before it is posted and whenever its head or checks change, on any repository, the
+// Checks a pull request body against the repository's merge argument
+// before it is posted and whenever its head or checks change, on any repository, the
 // author's own included. It decides only what a reader can find mechanically; whether each part is true stays
 // with the writer:
 //   opening  a paragraph before the first heading saying what breaks
-//   cause    a "Cause:" or "원인:" line naming a file path
+//   cause    a cause or rationale line naming a file path
 //   table    a markdown table whose header has a before and an after column (before/after, 전/후)
 //   checks   a line reporting what ran, with an exit code or a pass/fail word
 //   node scripts/prbody.mjs <body.md>... | --pr <owner/name#n>... | --author <login> --repo <owner/name>...
@@ -18,11 +18,11 @@ export function audit(body) {
   const lines = text.split("\n")
   const missing = []
   const head = text.split(/^#{1,6} /m)[0].split("\n")
-    .filter((l) => !/^(?:\*\*)?(?:Cause|원인|Failing input|실패 입력|Fixes|Closes)\b/i.test(l.trim()))
+    .filter((l) => !/^(?:\*\*)?(?:Cause|원인|Rationale|근거|Failing input|실패 입력|Fixes|Closes)\b/i.test(l.trim()))
     .join("\n").trim()
   if (!head) missing.push("opening: no paragraph before the first heading says what breaks")
-  if (!lines.some((l) => /^(?:\*\*)?(?:Cause|원인)(?:\*\*)?\s*:/.test(l.trim()) && /[\w-]+\/[\w./-]+|\b[\w-]+\.(?:m?js|ts|tsx|md|json|ya?ml|py|rs|go|sh)\b/.test(l)))
-    missing.push("cause: no 'Cause:' or '원인:' line naming the file where the wrong decision sits")
+  if (!lines.some((l) => /^(?:\*\*)?(?:Cause|원인|Rationale|근거)(?:\*\*)?\s*:/.test(l.trim()) && /[\w-]+\/[\w./-]+|\b[\w-]+\.(?:m?js|ts|tsx|md|json|ya?ml|py|rs|go|sh)\b/.test(l)))
+    missing.push("cause: no cause or rationale line naming the affected file")
   const tableHead = lines.find((l, i) => /^\s*\|.*\|\s*$/.test(l) && /^\s*\|[\s:|-]+\|\s*$/.test(lines[i + 1] ?? ""))
   if (!tableHead || !/(before|전\b|\b전\s|\|\s*전)/i.test(tableHead) || !/(after|후\b|\b후\s|\|\s*후)/i.test(tableHead))
     missing.push("table: no evidence table with a before and an after column")
