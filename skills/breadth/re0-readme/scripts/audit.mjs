@@ -2,8 +2,9 @@
 // Report the lines of a repository's README.md written for an agent or in a second language, the lines of its AGENTS.md
 // written for a person, a skills repository's shipped skills its README never names, the manifests (package.json, plugin
 // and marketplace files, agents/openai.yaml) whose names, addresses, skill lists or descriptions disagree with the
-// repository or with README's language, and the llms.txt entries a web chat cannot fetch. With --host it audits the GitHub
-// About (description, topics, homepage) against the manifests and README, and with --fix writes it as their projection.
+// repository or with README's language, documents spread over the repository that no README section lists together, and the
+// llms.txt entries a web chat cannot fetch. With --host it audits the GitHub About (description, topics, homepage) against
+// the manifests and README, and with --fix writes it as their projection.
 // The rules are one table with stable ids; every matching rule is reported, sorted by file, line and id.
 // Usage: node audit.mjs [<repo-root>] [--kind app|cli|library|skills] [--loop-dir <name>]... [--since <commit>] [--strict] [--json] [--rules]
 //        node audit.mjs [<repo-root>] --host <owner/repo> [--kind app|cli|library|skills] [--fix] [--strict] [--json]
@@ -325,6 +326,14 @@ const GUIDE_LINES = 200;
 // from (measured 2026-12-11) split its skills under one heading per domain, the largest holding 12, and a single-domain
 // pack kept its 9 skills under one heading. Past that a list reads as a catalog, so it splits by the job a reader comes with.
 const MAX_LISTED = 12;
+// A document other folders rest on is one a reader comes looking for: a Markdown or data file linked from Markdown in
+// three or more other folders. Once there are more of them than a reader takes in at a glance and they sit in three or
+// more top-level places (the root is one), no folder listing leads to them, while a library keeps its documents in two,
+// the root and docs/. Of 32 repositories measured 2026-12-29, 20 of them public, two met both, each a repository of
+// documents: a company handbook (296 in 5 places), whose owner could not find them from its README, and an open source
+// project's community handbook (40 in 12). The nearest below held 7 in 4 places, 71 in 2 and 155 in 1.
+const OWNER_FOLDERS = 3;
+const OWNER_PLACES = 3;
 // A comparison sentence: a figure right before a comparative and the thing compared against, or a comparative and the
 // thing compared against before a figure. A threshold (at or above 60%, more than 72) is no comparison, so the figure
 // leads its comparative with at most one word between.
@@ -354,6 +363,7 @@ export function buildRules(localDirs) {
     rule('R15', 'README.md', 'a measured comparison the repository records that README never carries', null, { app: 'note', cli: 'note', library: 'note', skills: 'note' }),
     rule('R16', 'README.md', 'a sentence or table cell in another language than the rest of README', null, ONE_LANGUAGE_SEV),
     rule('R17', 'README.md', 'a sentence that switches language: words of a second language outside code, links, quotes and names', null, ONE_LANGUAGE_SEV),
+    rule('R18', 'README.md', 'the documents that ' + OWNER_FOLDERS + ' or more other folders link to lie across the repository, and no README section lists at least ' + MAX_LISTED + ' of them as table rows or list items', null, { app: 'fail', cli: 'fail', library: 'fail', skills: 'fail' }),
     rule('A1', 'AGENTS.md', 'an image', /!\[[^\]]*\]\([^)]*\.(gif|png|jpe?g|webp|svg)\)|<img\s/i, AGENTS_SEV),
     rule('A2', 'AGENTS.md', 'a badge', /img\.shields\.io|\[!\[/i, AGENTS_SEV),
     rule('A3', 'AGENTS.md', 'a pitch sentence', /\b(imagine|your team will|the best way to|world[- ]class|blazing(ly)? fast|delightful|effortless(ly)?|seamless(ly)?)\b/i, AGENTS_SEV),
@@ -366,6 +376,8 @@ export function buildRules(localDirs) {
     rule('L4', 'llms.txt', 'no full copy of the docs (llms-full.txt) beside llms.txt outside a skills repository', null, { app: 'warn', cli: 'warn', library: 'warn', skills: 'off' }),
   ];
 }
+
+const decode = (path) => { try { return decodeURIComponent(path); } catch { return path; } };
 
 // llms.txt is the plain-text entry a web chat is handed instead of the repository page. Its reader fetches each entry
 // as written: GitHub's robots.txt bars its /raw/ and /tree/ pages, a file page is hundreds of KB of HTML, and a relative
@@ -397,7 +409,6 @@ export function auditLlms(root, kind, rules, repo = repositoryName(root)) {
         else if (!/^[a-z][a-z0-9+.-]*:|^#/i.test(target)) [paths, page] = [[target.replace(/[?#].*$/, '').replace(/^\.?\//, '')], true];
         if (paths === null) continue;
         if (page) add('L2', 'llms.txt', i + 1, target);
-        const decode = (path) => { try { return decodeURIComponent(path); } catch { return path; } };
         if (!paths.some((path) => path && existsSync(join(root, decode(path))))) add('L1', 'llms.txt', i + 1, target);
       }
     });
@@ -664,6 +675,22 @@ function scan(root, file, kind, rules, as = file) {
       if (rule.sev[kind] !== 'off') hits.push({ line: hit.line, id: hit.id, sev: rule.sev[kind], why: rule.why, text: hit.text });
     }
   }
+  // A reader who opens a repository for its documents finds one by scanning an index, never by reading the paragraph that
+  // happens to link it, so only one section's table rows and list items count.
+  if (file === 'README.md') {
+    const repository = repositoryName(root);
+    const owners = ownerDocs(root, repository);
+    const places = new Set(owners.map((path) => (path.includes('/') ? path.split('/')[0] : '.')));
+    if (owners.length > MAX_LISTED && places.size >= OWNER_PLACES) {
+      const index = fullestSection(lines, owners, repository);
+      if (index.listed.size < MAX_LISTED) {
+        const rule = rules.find((r) => r.id === 'R18');
+        const best = (index.listed.size ? (index.title ? JSON.stringify(index.title) : 'the opening') + ' lists ' + index.listed.size : 'no section lists any') + ' of the ' + owners.length;
+        const missing = owners.filter((path) => !index.listed.has(path)).slice(0, MAX_LISTED);
+        hits.push({ line: index.line, id: rule.id, sev: rule.sev[kind], why: rule.why, text: best + ', which lie in ' + places.size + ' top-level folders counting the root; the most linked it leaves out: ' + missing.join(', ') });
+      }
+    }
+  }
   if (file === 'README.md') {
     const tableRow =(raw) => raw.trim().startsWith('|') ? raw.trim().slice(1).replace(/\|$/, '').split(/(?<!\\)\|/).map((cell) => cell.trim()) : null;
     for (let i = 0; i + 2 < lines.length; i++) {
@@ -748,6 +775,71 @@ export function measuredDocs(root) {
   };
   walk(root, '');
   return found.sort();
+}
+
+// The repository-relative paths one line of the Markdown file at `from` links, this repository's own GitHub file pages included.
+function linkedPaths(raw, from, repository) {
+  const ownPage = repository.owner && new RegExp('^https://github\\.com/' + escape(repository.owner) + '/' + escape(repository.name) + '/(?:blob|tree)/[^/]+/', 'i');
+  return [...raw.matchAll(/\]\(\s*<?([^)\s>#?]+)/g), ...raw.matchAll(/^\s*\[[^\]]+\]:\s*<?([^\s>#?]+)/g), ...raw.matchAll(/\bhref\s*=\s*["']([^"'#?]+)/gi)]
+    .map((m) => (ownPage ? m[1].replace(ownPage, '/') : m[1]))
+    .filter((target) => !/^[a-z][a-z0-9+.-]*:|^\/\//i.test(target))
+    .map(decode)
+    .map((target) => posix.normalize(target.startsWith('/') ? target.slice(1) : posix.join(posix.dirname(from), target)));
+}
+
+// A linked file a reader looks up by its subject. A folder's own guide is reached by opening the folder, a community file
+// by the host's tabs, a manifest by its tool, and a file with a date in its path is the record of one day.
+const UNOWNED = new Set([...COMMUNITY, 'agents', 'claude', 'skill', 'package']);
+function isOwnerDoc(root, path) {
+  const [name, ...folders] = path.split('/').reverse();
+  if (!/\.(mdx?|json|ya?ml|csv)$/i.test(name) || /\.local\./i.test(name) || /\d{4}-?\d{2}-?\d{2}/.test(path)) return false;
+  if (UNOWNED.has(name.replace(/\..*$/, '').toLowerCase().replace(/-/g, '_'))) return false;
+  return !folders.some((folder) => folder.startsWith('.') || TEST_DIRS.has(folder)) && existsSync(join(root, path));
+}
+
+// The documents that Markdown in OWNER_FOLDERS or more other folders links to, the most widely linked first.
+export function ownerDocs(root, repository = repositoryName(root)) {
+  const linkers = new Map();
+  for (const from of measuredDocs(root)) {
+    const folder = posix.dirname(from);
+    for (const { raw, code } of parse(readFileSync(join(root, from), 'utf8')).lines) {
+      if (code) continue;
+      for (const path of linkedPaths(raw, from, repository)) {
+        if (posix.dirname(path) === folder) continue;
+        if (!linkers.has(path)) linkers.set(path, new Set());
+        linkers.get(path).add(folder);
+      }
+    }
+  }
+  return [...linkers].filter(([path, folders]) => folders.size >= OWNER_FOLDERS && isOwnerDoc(root, path))
+    .sort(([a, inA], [b, inB]) => inB.size - inA.size || a.localeCompare(b)).map(([path]) => path);
+}
+
+// The README section whose table rows and list items link the most of the given documents. A section runs from a heading of
+// the shallowest level under the title through its subheadings, so an index split by subject is still one section.
+function fullestSection(lines, owners, repository) {
+  const wanted = new Set(owners);
+  const defined = new Map(lines.flatMap(({ raw, code }) => {
+    const definition = code ? null : /^\s*\[([^\]]+)\]:\s*<?([^\s>]+)/.exec(raw);
+    return definition ? [[definition[1].toLowerCase(), definition[2]]] : [];
+  }));
+  // A reference link ([text][label] or [label]) is read as the inline link its definition makes it.
+  const inlined = (raw) => raw.replace(/\[([^\]]+)\](?:\[([^\]]*)\])?(?![(:[])/g, (whole, text, label) => {
+    const target = defined.get((label || text).toLowerCase());
+    return target ? '[' + text + '](' + target + ')' : whole;
+  });
+  const headingOf = ({ raw, code }) => (code ? null : /^(#{1,6})\s+(.*?)\s*#*\s*$/.exec(raw));
+  const levels = lines.map(headingOf).filter(Boolean).map(([, marks]) => marks.length);
+  const titled = levels.length > 1 && !levels.slice(1).includes(levels[0]);
+  const sectionLevel = Math.min(...(titled ? levels.slice(1) : levels));
+  const sections = [{ line: 1, title: '', listed: new Set() }];
+  for (const line of lines) {
+    const heading = headingOf(line);
+    if (heading && heading[1].length <= sectionLevel) sections.push({ line: line.n, title: heading[2], listed: new Set() });
+    if (line.code || !/^\s*(\||[-*+]\s|\d+[.)]\s)/.test(line.raw)) continue;
+    for (const path of linkedPaths(inlined(line.raw), 'README.md', repository)) if (wanted.has(path)) sections.at(-1).listed.add(path);
+  }
+  return sections.reduce((fullest, section) => (section.listed.size > fullest.listed.size ? section : fullest));
 }
 
 const strings = (value) => (typeof value === 'string' ? [value] : value && typeof value === 'object' ? Object.values(value).flatMap(strings) : []);

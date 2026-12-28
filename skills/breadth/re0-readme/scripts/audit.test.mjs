@@ -387,6 +387,58 @@ test('a measured comparison the repository records and README never carries is a
   assert.match(cliAt(tmpdir(), '--rules').stdout, /^R15 +README\.md +app=note cli=note library=note skills=note /m);
 });
 
+// A handbook whose documents sit at the root and in three folders, each linked from the notes of three other folders.
+const OWNED = ['glossary.md', 'product/catalog.md', 'product/pricing.md', 'product/roadmap.md', 'product/targets.md', 'people/hiring.md', 'people/partners.md',
+  'people/roles.md', 'data/forks.md', 'data/gaps.json', 'data/plan.yaml', 'data/prices.csv', 'data/sources.json'];
+const linkTo = (up) => (path) => '[' + path + '](' + up + path + ')';
+function handbook(readme, owned = OWNED, extra = {}) {
+  const notes = 'It rests on ' + owned.map(linkTo('../../')).join(', ') + '.\n';
+  return repo({ ...Object.fromEntries(owned.map((path) => [path, 'x\n'])), ...Object.fromEntries(['design', 'sales', 'support'].map((team) => ['notes/' + team + '/week.md', notes])),
+    'README.md': readme, 'AGENTS.md': '# Agents\n', ...extra });
+}
+const indexRows = (paths) => ['| Looking for | Document |', '| --- | --- |', ...paths.map((path) => '| What ' + path + ' owns | ' + linkTo('./')(path) + ' |'), ''];
+const unindexed = (root, kind = 'library') => audit(root, { kind }).readme.hits.filter((hit) => hit.id === 'R18');
+
+test('documents that many folders rest on, spread over the repository, fail a README with no section that lists them', () => {
+  const bare = handbook('# Handbook\n\nHow the team works.\n');
+  for (const kind of ['app', 'cli', 'library', 'skills']) assert.deepEqual(unindexed(bare, kind).map((hit) => hit.sev + ' ' + hit.line), ['fail 1'], kind);
+  assert.match(unindexed(bare)[0].text, /^no section lists any of the 13, which lie in 4 top-level folders counting the root; .*glossary\.md/);
+  assert.equal(cliAt(tmpdir(), bare, '--kind', 'library').status, 1);
+  assert.match(cliAt(tmpdir(), '--rules').stdout, /^R18 +README\.md +app=fail cli=fail library=fail skills=fail /m);
+
+  const prose = '# Handbook\n\n## About\n\nThe team keeps ' + OWNED.map(linkTo('./')).join(', ') + '.\n';
+  assert.equal(unindexed(handbook(prose)).length, 1, 'a link inside a paragraph is not found by scanning');
+  const strewn = ['# Handbook', '', '## Product', '', ...indexRows(OWNED.slice(0, 5)), '## People', '', ...indexRows(OWNED.slice(5, 8)), '## Data', '', ...indexRows(OWNED.slice(8))].join('\n');
+  const partial = unindexed(handbook(strewn));
+  assert.deepEqual(partial.map((hit) => hit.line), [3], 'three sections each holding a part are no index, and the fullest one is named');
+  assert.match(partial[0].text, /^"Product" lists 5 of the 13,/);
+});
+
+test('one README section that lists the documents clears the finding, in a table, a list, under subheadings, by reference links or by full address', () => {
+  const table = handbook(['# Handbook', '', 'How the team works.', '', '## Index', '', ...indexRows(OWNED)].join('\n'));
+  assert.deepEqual(unindexed(table), []);
+  assert.equal(cliAt(tmpdir(), table, '--kind', 'library').status, 0);
+  assert.deepEqual(unindexed(handbook('# Handbook\n\n## Index\n\n' + OWNED.map((path) => '- ' + linkTo('./')(path) + ': what it owns').join('\n') + '\n')), []);
+  const references = '# Handbook\n\n## Index\n\n' + OWNED.map((path, i) => '- [' + path + ']' + (i % 2 ? '[doc ' + i + ']' : '')).join('\n') + '\n\n' + OWNED.map((path, i) => '[' + (i % 2 ? 'Doc ' + i : path) + ']: ./' + path).join('\n') + '\n';
+  assert.deepEqual(unindexed(handbook(references)), []);
+  assert.deepEqual(unindexed(handbook(['# Handbook', '', '## Index', '', '### Work', '', ...indexRows(OWNED.slice(0, 7)), '### Records', '', ...indexRows(OWNED.slice(7)), '## License', '', 'MIT', ''].join('\n'))), []);
+  const hosted = handbook(['# Handbook', '', '## Index', '', ...indexRows(OWNED).map((row) => row.replace('](./', '](https://github.com/acme/handbook/blob/main/'))].join('\n'));
+  for (const args of [['init', '-q'], ['remote', 'add', 'origin', 'https://github.com/acme/handbook.git']]) spawnSync('git', ['-C', hosted, ...args]);
+  assert.deepEqual(unindexed(hosted), []);
+});
+
+test('a repository whose documents a reader finds from its folders is asked for no index', () => {
+  const bare = '# Kit\n\nDoes one job.\n';
+  assert.deepEqual(unindexed(repo({ 'README.md': bare, 'AGENTS.md': '# Agents\n', 'package.json': '{"main":"index.js"}', 'docs/api.md': 'See [the guide](./guide.md).\n', 'docs/guide.md': 'x\n' })), [], 'a small library');
+  const inDocs = ['changes.md', ...OWNED.slice(1).map((path) => 'docs/' + path)];
+  assert.deepEqual(unindexed(handbook(bare, inDocs)), [], 'documents at the root and under docs/ alone');
+  assert.deepEqual(unindexed(handbook(bare, OWNED.slice(0, 12))), [], 'a dozen documents');
+  const kept = ['records/2031-04-02.md', 'records/plan-20310402.md', 'product/README.md', 'people/AGENTS.md', 'data/SKILL.md', 'data/CONTRIBUTING.md', 'data/notes.local.md', 'fixtures/page.md', '.state/run.md'];
+  assert.deepEqual(unindexed(handbook(bare, [...OWNED.slice(0, 12), ...kept])), [], 'dated records, folder guides, community files, scratch and fixtures are no owner documents');
+  const twoTeams = handbook(bare, OWNED, { 'notes/support/week.md': 'x\n' });
+  assert.deepEqual(unindexed(twoTeams), [], 'documents only two other folders link');
+});
+
 test('a README in two languages fails each sentence or cell in the other language and each sentence that switches, in every kind', () => {
   const files = { 'README.md': fixture('ko-mixed'), 'AGENTS.md': '# Agents\n' };
   const mixed = (kind) => audit(repo(files), { kind }).readme.hits.filter((hit) => hit.id === 'R16' || hit.id === 'R17');
