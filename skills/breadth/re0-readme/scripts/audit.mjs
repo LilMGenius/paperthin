@@ -334,6 +334,8 @@ const MAX_LISTED = 12;
 // project's community handbook (40 in 12). The nearest below held 7 in 4 places, 71 in 2 and 155 in 1.
 const OWNER_FOLDERS = 3;
 const OWNER_PLACES = 3;
+// Sections that may follow the index: a reader reaches for them, like the index, only after deciding to use the repository.
+const CLOSING = /^(status|roadmap|changelog|contribut|licen[cs]e|acknowledg|credits|community|support|security)/i;
 // A comparison sentence: a figure right before a comparative and the thing compared against, or a comparative and the
 // thing compared against before a figure. A threshold (at or above 60%, more than 72) is no comparison, so the figure
 // leads its comparative with at most one word between.
@@ -364,6 +366,7 @@ export function buildRules(localDirs) {
     rule('R16', 'README.md', 'a sentence or table cell in another language than the rest of README', null, ONE_LANGUAGE_SEV),
     rule('R17', 'README.md', 'a sentence that switches language: words of a second language outside code, links, quotes and names', null, ONE_LANGUAGE_SEV),
     rule('R18', 'README.md', 'the documents that ' + OWNER_FOLDERS + ' or more other folders link to lie across the repository, and no README section lists at least ' + MAX_LISTED + ' of them as table rows or list items', null, { app: 'fail', cli: 'fail', library: 'fail', skills: 'fail' }),
+    rule('R19', 'README.md', 'the index of the documents stands ahead of a section a new reader needs first', null, { app: 'fail', cli: 'fail', library: 'fail', skills: 'fail' }),
     rule('A1', 'AGENTS.md', 'an image', /!\[[^\]]*\]\([^)]*\.(gif|png|jpe?g|webp|svg)\)|<img\s/i, AGENTS_SEV),
     rule('A2', 'AGENTS.md', 'a badge', /img\.shields\.io|\[!\[/i, AGENTS_SEV),
     rule('A3', 'AGENTS.md', 'a pitch sentence', /\b(imagine|your team will|the best way to|world[- ]class|blazing(ly)? fast|delightful|effortless(ly)?|seamless(ly)?)\b/i, AGENTS_SEV),
@@ -688,6 +691,9 @@ function scan(root, file, kind, rules, as = file) {
         const best = (index.listed.size ? (index.title ? JSON.stringify(index.title) : 'the opening') + ' lists ' + index.listed.size : 'no section lists any') + ' of the ' + owners.length;
         const missing = owners.filter((path) => !index.listed.has(path)).slice(0, MAX_LISTED);
         hits.push({ line: index.line, id: rule.id, sev: rule.sev[kind], why: rule.why, text: best + ', which lie in ' + places.size + ' top-level folders counting the root; the most linked it leaves out: ' + missing.join(', ') });
+      } else if (index.before.length) {
+        const rule = rules.find((r) => r.id === 'R19');
+        hits.push({ line: index.line, id: rule.id, sev: rule.sev[kind], why: rule.why, text: JSON.stringify(index.title) + ' stands ahead of ' + index.before.map(({ title }) => JSON.stringify(title)).join(', ') });
       }
     }
   }
@@ -839,7 +845,8 @@ function fullestSection(lines, owners, repository) {
     if (line.code || !/^\s*(\||[-*+]\s|\d+[.)]\s)/.test(line.raw)) continue;
     for (const path of linkedPaths(inlined(line.raw), 'README.md', repository)) if (wanted.has(path)) sections.at(-1).listed.add(path);
   }
-  return sections.reduce((fullest, section) => (section.listed.size > fullest.listed.size ? section : fullest));
+  const fullest = sections.reduce((best, section) => (section.listed.size > best.listed.size ? section : best));
+  return { ...fullest, before: sections.slice(sections.indexOf(fullest) + 1).filter(({ title }) => !CLOSING.test(title)) };
 }
 
 const strings = (value) => (typeof value === 'string' ? [value] : value && typeof value === 'object' ? Object.values(value).flatMap(strings) : []);

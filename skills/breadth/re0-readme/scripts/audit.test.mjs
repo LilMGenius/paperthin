@@ -427,6 +427,16 @@ test('one README section that lists the documents clears the finding, in a table
   assert.deepEqual(unindexed(hosted), []);
 });
 
+test('an index that stands ahead of a section a new reader needs first fails, and one with only closing sections behind it passes', () => {
+  const page = (...sections) => ['# Handbook', '', 'How the team works.', '', ...sections.flatMap((name) => ['## ' + name, '', ...(name === 'Index' ? indexRows(OWNED) : ['Text.', ''])])].join('\n');
+  const early = (readme) => audit(handbook(readme), { kind: 'library' }).readme.hits.filter((hit) => hit.id === 'R19');
+  const first = early(page('Index', 'Where we are going', 'How to use it', 'License'));
+  assert.deepEqual(first.map((hit) => hit.sev + ' ' + hit.line), ['fail 5']);
+  assert.match(first[0].text, /^"Index" stands ahead of "Where we are going", "How to use it"$/);
+  assert.deepEqual(early(page('Where we are going', 'How to use it', 'Index', 'Status', 'Contributing', 'License')), []);
+  assert.deepEqual(early(page('Where we are going', 'How to use it', 'Index')), []);
+});
+
 test('a repository whose documents a reader finds from its folders is asked for no index', () => {
   const bare = '# Kit\n\nDoes one job.\n';
   assert.deepEqual(unindexed(repo({ 'README.md': bare, 'AGENTS.md': '# Agents\n', 'package.json': '{"main":"index.js"}', 'docs/api.md': 'See [the guide](./guide.md).\n', 'docs/guide.md': 'x\n' })), [], 'a small library');
