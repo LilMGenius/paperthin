@@ -12,7 +12,7 @@ Find the next best action from live cycle state.
 ## Workflow
 
 1. Read the live cycle state: plan gates, re0-memo anti-patterns, priority notes, recent version-control and file changes, QA evidence, and the current workflow phase.
-2. Locate the project in the cycle, whose laps run FRAME, BUILD, DRIVE, RE0-MEMO, HATE (kill the plan), VERSION, DECIDE (keep, iterate or RE0-WORK), then BUILD AGAIN. A project whose last lap decided keep with the work at its objective has left the cycle and stands at SHIP.
+2. Locate the project in the cycle, whose laps run FRAME, BUILD, DRIVE, RE0-MEMO, HATE (kill the plan), VERSION, DECIDE (keep, iterate or RE0-WORK), then BUILD AGAIN. A project whose last lap decided keep with the work at its objective has left the cycle and stands at SHIP. A project whose last three laps, all since the human last chose a route, brought no gain (the best try stayed the best and no new gate cleared) stands at the human's choice of route, whatever lap its plan names next: the one action is to put that choice to them, with the routes left and what each would cost.
 3. Diagnose the stall: too many open threads, a lost thread, an unnamed blocker, closed-loop fatigue, avoidance of the hard step, or a phase that is already done.
 4. Return one action: the cheapest move that clears the most. It may name the skill for the human to invoke, the external input needed, the first test to run, or the phase transition already due.
 5. Frame it as: where you are, next best action, why now, and done when.
